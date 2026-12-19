@@ -42,16 +42,34 @@ function Grafik({ seri, i, onSec }) {
   )
 }
 
-export default function UyduView() {
+// Varsayılan: Burdur örnek tarlası (/uydu/sahne.json).
+// Çiftçi panelinde: disVeri = API'den gelen sahne, temel = görüntülerin adresi, ekSekmeler = Riskler vb.
+export default function UyduView({
+  disVeri = null,
+  temel = '/uydu/',
+  geri = { href: '#', yazi: '← Ana sayfa' },
+  ust = 'Gerçek uydu verisi',
+  ekSekmeler = null,
+}) {
   const mountRef = useRef(null)
   const api = useRef({})
   const [veri, setVeri] = useState(null)
   const [hata, setHata] = useState(null)
   const [i, setI] = useState(0)
   const [katman, setKatman] = useState('karisik')
+  const [sekme, setSekme] = useState(ekSekmeler ? ekSekmeler[0].id : 'uydu')
   const durum = useRef({ i: 0, katman: 'karisik' })
 
   useEffect(() => {
+    if (disVeri) {
+      if (!disVeri.tarihler.length) {
+        setHata('Son 6 ayda bu tarlanın üzerinde bulutsuz bir uydu geçişi bulunamadı.')
+        return
+      }
+      setI(disVeri.tarihler.length - 1)
+      setVeri(disVeri)
+      return
+    }
     fetch('/uydu/sahne.json')
       .then((r) => {
         if (!r.ok) throw new Error('sahne.json bulunamadı. Önce uydu-servis/site-verisi.mjs çalıştırılmalı.')
@@ -63,7 +81,7 @@ export default function UyduView() {
         setVeri(v)
       })
       .catch((e) => setHata(e.message))
-  }, [])
+  }, [disVeri])
 
   // 3D sahne
   useEffect(() => {
@@ -103,7 +121,7 @@ export default function UyduView() {
       const [w0, s0, e0, n0] = sahne.bbox
 
       // Yükseklik verisini çöz
-      const img = await pikseller(`/uydu/${dem.dosya}`)
+      const img = await pikseller(`${temel}${dem.dosya}`)
       if (iptal) return
       const dw = img.width, dh = img.height
       const yuk = new Float32Array(dw * dh)
@@ -133,7 +151,7 @@ export default function UyduView() {
       // Dokular
       const loader = new THREE.TextureLoader()
       const yukle = (f) => {
-        const t = loader.load(`/uydu/${f}`)
+        const t = loader.load(`${temel}${f}`)
         t.colorSpace = THREE.SRGBColorSpace
         t.magFilter = THREE.NearestFilter
         t.anisotropy = 8
@@ -248,13 +266,24 @@ export default function UyduView() {
   return (
     <div className="uydu">
       <div ref={mountRef} className="uydu-canvas" />
-      <a className="geri" href="#">← Ana sayfa</a>
+      {geri.onClick
+        ? <button className="geri" onClick={geri.onClick}>{geri.yazi}</button>
+        : <a className="geri" href={geri.href}>{geri.yazi}</a>}
 
-      <div className="uydu-panel">
-        <span className="ust">Gerçek uydu verisi</span>
-        <h2>{veri ? veri.tarla.ad : 'Yükleniyor…'}</h2>
-        {hata && <p className="hata">{hata}</p>}
-        {t && (
+      <div className={`uydu-panel${ekSekmeler ? ' sekmeli' : ''}`}>
+        <span className="ust">{ust}</span>
+        <h2>{veri ? veri.tarla.ad : hata ? 'Seçtiğin tarla' : 'Yükleniyor…'}</h2>
+        {ekSekmeler && (
+          <div className="sekmeler">
+            {ekSekmeler.map((s) => (
+              <button key={s.id} className={sekme === s.id ? 'on' : ''} onClick={() => setSekme(s.id)}>{s.ad}</button>
+            ))}
+            <button className={sekme === 'uydu' ? 'on' : ''} onClick={() => setSekme('uydu')}>Uydu</button>
+          </div>
+        )}
+        {ekSekmeler && sekme !== 'uydu' && ekSekmeler.find((s) => s.id === sekme)?.icerik}
+        {sekme === 'uydu' && hata && <p className="hata">{hata}</p>}
+        {sekme === 'uydu' && t && (
           <>
             <div className="katman">
               {KATMANLAR.map((k) => (

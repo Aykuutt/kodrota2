@@ -78,7 +78,7 @@ export default function Tanitim() {
             <a href="#kimler">Kimler için</a>
             <a href="#demo">Demo</a>
           </nav>
-          <a className="dugme kucuk" href="#demo">Dene</a>
+          <a className="dugme kucuk" href="#giris">Giriş yap</a>
         </div>
       </header>
 
@@ -219,6 +219,12 @@ export default function Tanitim() {
       <section id="demo" className="bolum">
         <h2 className="belir">Kendin gör.</h2>
         <div className="demolar">
+          <a className="demo-kart d-ciftci belir" href="#giris">
+            <p className="ust-yazi">Canlı veri</p>
+            <h3>Kendi tarlana bak.</h3>
+            <p>Haritadan tarlanı seç. Uydudan bitki sağlığını ve canlı hava verisiyle don, hastalık, yağmur, sulama risklerini gör.</p>
+            <span className="baglanti">Çiftçi girişi ›</span>
+          </a>
           <a className="demo-kart d-hikaye belir" href="#hikaye">
             <p className="ust-yazi">3D hikâye</p>
             <h3>Uzaydan tarlaya in.</h3>

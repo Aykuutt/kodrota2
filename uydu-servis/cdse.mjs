@@ -1,7 +1,10 @@
 // Copernicus Data Space (Sentinel Hub API'leri) için ortak yardımcılar.
 // Secret ve token hiçbir yere yazdırılmaz.
 
-process.loadEnvFile(new URL('./.env', import.meta.url))
+// Yerelde .env dosyasından okunur. Sunucuda .env yoksa ortam değişkenleri kullanılır.
+try {
+  process.loadEnvFile(new URL('./.env', import.meta.url))
+} catch {}
 
 const TOKEN_URL = 'https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token'
 export const SH = 'https://sh.dataspace.copernicus.eu/api/v1'
