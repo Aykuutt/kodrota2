@@ -1,0 +1,509 @@
+{
+  "tarla": {
+    "ad": "Örnek tarla (Burdur ovası)",
+    "sinir": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            30.35023,
+            37.77823
+          ],
+          [
+            30.35159,
+            37.77823
+          ],
+          [
+            30.35159,
+            37.77895
+          ],
+          [
+            30.35023,
+            37.77895
+          ],
+          [
+            30.35023,
+            37.77823
+          ]
+        ]
+      ]
+    }
+  },
+  "aralik": {
+    "from": "2026-06-22",
+    "to": "2026-12-20"
+  },
+  "seri": [
+    {
+      "tarih": "2026-06-22",
+      "ortalama": 0.293,
+      "min": 0.075,
+      "max": 0.941,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-06-24",
+      "ortalama": 0.307,
+      "min": 0.082,
+      "max": 0.89,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-06-27",
+      "ortalama": 0.318,
+      "min": 0.058,
+      "max": 0.768,
+      "acikOran": 0.86
+    },
+    {
+      "tarih": "2026-06-29",
+      "ortalama": 0.344,
+      "min": 0.085,
+      "max": 0.874,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-01",
+      "ortalama": 0.326,
+      "min": 0.083,
+      "max": 0.877,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-02",
+      "ortalama": 0.353,
+      "min": 0.081,
+      "max": 0.962,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-04",
+      "ortalama": 0.412,
+      "min": 0.106,
+      "max": 0.897,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-07",
+      "ortalama": 0.46,
+      "min": 0.16,
+      "max": 0.942,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-09",
+      "ortalama": 0.46,
+      "min": 0.193,
+      "max": 0.865,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-11",
+      "ortalama": 0.494,
+      "min": 0.243,
+      "max": 0.862,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-12",
+      "ortalama": 0.541,
+      "min": 0.259,
+      "max": 0.908,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-14",
+      "ortalama": 0.586,
+      "min": 0.31,
+      "max": 0.877,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-17",
+      "ortalama": 0.589,
+      "min": 0.348,
+      "max": 0.834,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-19",
+      "ortalama": 0.622,
+      "min": 0.395,
+      "max": 0.883,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-21",
+      "ortalama": 0.664,
+      "min": 0.433,
+      "max": 0.896,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-22",
+      "ortalama": 0.72,
+      "min": 0.492,
+      "max": 0.925,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-24",
+      "ortalama": 0.697,
+      "min": 0.552,
+      "max": 0.822,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-27",
+      "ortalama": 0.755,
+      "min": 0.612,
+      "max": 0.906,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-29",
+      "ortalama": 0.805,
+      "min": 0.698,
+      "max": 0.88,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-07-31",
+      "ortalama": 0.796,
+      "min": 0.646,
+      "max": 0.897,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-01",
+      "ortalama": 0.844,
+      "min": 0.561,
+      "max": 0.925,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-03",
+      "ortalama": 0.868,
+      "min": 0.701,
+      "max": 0.948,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-06",
+      "ortalama": 0.839,
+      "min": 0.689,
+      "max": 0.913,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-08",
+      "ortalama": 0.883,
+      "min": 0.74,
+      "max": 0.973,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-10",
+      "ortalama": 0.871,
+      "min": 0.713,
+      "max": 0.954,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-11",
+      "ortalama": 0.874,
+      "min": 0.73,
+      "max": 0.96,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-13",
+      "ortalama": 0.881,
+      "min": 0.707,
+      "max": 0.961,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-18",
+      "ortalama": 0.922,
+      "min": 0.758,
+      "max": 1,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-20",
+      "ortalama": 0.879,
+      "min": 0.715,
+      "max": 0.974,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-21",
+      "ortalama": 0.87,
+      "min": 0.758,
+      "max": 0.967,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-23",
+      "ortalama": 0.813,
+      "min": 0.687,
+      "max": 0.916,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-26",
+      "ortalama": 0.834,
+      "min": 0.67,
+      "max": 0.947,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-28",
+      "ortalama": 0.824,
+      "min": 0.575,
+      "max": 0.958,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-30",
+      "ortalama": 0.803,
+      "min": 0.511,
+      "max": 0.946,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-08-31",
+      "ortalama": 0.744,
+      "min": 0.509,
+      "max": 0.881,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-02",
+      "ortalama": 0.771,
+      "min": 0.519,
+      "max": 0.944,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-05",
+      "ortalama": 0.756,
+      "min": 0.431,
+      "max": 0.949,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-07",
+      "ortalama": 0.725,
+      "min": 0.387,
+      "max": 0.953,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-09",
+      "ortalama": 0.63,
+      "min": 0.197,
+      "max": 0.934,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-10",
+      "ortalama": 0.638,
+      "min": 0.205,
+      "max": 0.903,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-12",
+      "ortalama": 0.63,
+      "min": 0.18,
+      "max": 0.945,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-19",
+      "ortalama": 0.595,
+      "min": 0.182,
+      "max": 0.888,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-22",
+      "ortalama": 0.604,
+      "min": 0.18,
+      "max": 0.885,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-25",
+      "ortalama": 0.634,
+      "min": 0.14,
+      "max": 0.941,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-09-29",
+      "ortalama": 0.616,
+      "min": 0.188,
+      "max": 0.908,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-05",
+      "ortalama": 0.619,
+      "min": 0.159,
+      "max": 0.919,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-07",
+      "ortalama": 0.574,
+      "min": 0.15,
+      "max": 0.877,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-09",
+      "ortalama": 0.586,
+      "min": 0.133,
+      "max": 0.871,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-10",
+      "ortalama": 0.58,
+      "min": 0.14,
+      "max": 0.858,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-17",
+      "ortalama": 0.319,
+      "min": 0.21,
+      "max": 0.748,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-19",
+      "ortalama": 0.297,
+      "min": 0.18,
+      "max": 0.786,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-20",
+      "ortalama": 0.297,
+      "min": 0.168,
+      "max": 0.839,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-25",
+      "ortalama": 0.247,
+      "min": 0.144,
+      "max": 0.763,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-27",
+      "ortalama": 0.242,
+      "min": 0.15,
+      "max": 0.417,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-10-30",
+      "ortalama": 0.284,
+      "min": 0.152,
+      "max": 0.73,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-11-08",
+      "ortalama": 0.293,
+      "min": 0.161,
+      "max": 0.754,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-11-09",
+      "ortalama": 0.283,
+      "min": 0.174,
+      "max": 0.709,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-11-16",
+      "ortalama": 0.313,
+      "min": 0.199,
+      "max": 0.669,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-11-21",
+      "ortalama": 0.203,
+      "min": 0.048,
+      "max": 0.335,
+      "acikOran": 0.88
+    },
+    {
+      "tarih": "2026-11-24",
+      "ortalama": 0.321,
+      "min": 0.2,
+      "max": 0.652,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-11-29",
+      "ortalama": 0.316,
+      "min": 0.158,
+      "max": 0.606,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-12-04",
+      "ortalama": 0.212,
+      "min": 0.038,
+      "max": 0.536,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-12-08",
+      "ortalama": 0.216,
+      "min": 0.112,
+      "max": 0.667,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-12-09",
+      "ortalama": 0.209,
+      "min": 0.116,
+      "max": 0.599,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-12-14",
+      "ortalama": 0.259,
+      "min": 0.15,
+      "max": 0.659,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-12-16",
+      "ortalama": 0.238,
+      "min": 0.15,
+      "max": 0.611,
+      "acikOran": 1
+    },
+    {
+      "tarih": "2026-12-18",
+      "ortalama": 0.21,
+      "min": 0.109,
+      "max": 0.626,
+      "acikOran": 1
+    }
+  ],
+  "sonAcikGun": "2026-12-18",
+  "kaynak": "Contains modified Copernicus Sentinel data 2026"
+}
