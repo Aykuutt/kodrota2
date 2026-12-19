@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --prefix tarla-site && npm ci --prefix uydu-servis",
+  "buildCommand": "npm run build --prefix tarla-site",
+  "outputDirectory": "tarla-site/dist",
+  "functions": {
+    "api/tarla.mjs": { "maxDuration": 60, "memory": 1024 }
+  }
+}
