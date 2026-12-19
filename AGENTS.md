@@ -47,6 +47,9 @@ Kararlar:
 - Kaynak notu: "Contains modified Copernicus Sentinel data [yıl]".
 - CDSE hesabını ekip kendisi açar; client secret sohbete yazılmaz, sadece .env dosyasında durur.
 
+## Saha görüşmesi
+- Bursa İnegöl'de meyve bahçesi ve yonca yetiştiren bir çiftçiyle görüşme: `docs/saha-gorusmesi-yusuf-erim.md`. Öncelik sırası don, hastalık, yağmur, sulama. Don eşiği ürüne, döneme ve bölgeye göre olmalı.
+
 ## Benimle nasıl çalış
 - Türkçe konuş, kısa ve sade anlat.
 - Bir şeyi değiştirmeden önce ne yapacağını söyle.
