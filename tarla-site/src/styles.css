@@ -1284,4 +1284,5 @@ body[data-sayfa='kurum'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
   .kp-kart { padding: 22px 18px; }
   .kp-orta { margin-top: 24px; width: calc(100% - 32px); }
   .kp-tablo th, .kp-tablo td { padding: 8px; }
+  .kp-rapor .kp-sayilar { grid-template-columns: repeat(2, 1fr); }
 }
