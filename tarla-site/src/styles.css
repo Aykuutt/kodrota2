@@ -1040,13 +1040,22 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 /* Harita paneli: Tarlalarım */
 .ap-tarlalarim { margin: 6px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--ap-ayirac); }
 .ap-tarla-satir {
-  display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 6px; padding: 10px 12px;
-  border-radius: 12px; border: 1px solid transparent; cursor: pointer; text-align: left;
-  background: rgba(118, 118, 128, 0.1); color: var(--ap-yazi); font: inherit;
+  display: flex; align-items: center; gap: 6px; width: 100%; margin-bottom: 6px; padding: 0 6px 0 0;
+  border-radius: 12px; border: 1px solid transparent; background: rgba(118, 118, 128, 0.1); color: var(--ap-yazi);
 }
 .ap-tarla-satir.on { border-color: var(--ap-mavi); background: rgba(0, 113, 227, 0.08); }
-.ap-tarla-satir span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ap-tarla-ac {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px 6px 10px 12px;
+  border: 0; background: none; cursor: pointer; text-align: left; color: inherit; font: inherit;
+}
+.ap-tarla-ac span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ap-tarla-satir b { font-size: 0.95rem; }
 .ap-tarla-satir small { font-size: 0.78rem; color: var(--ap-ikincil); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ap-tarla-satir i { font-style: normal; color: var(--ap-mavi); font-size: 0.85rem; font-weight: 600; }
+.ap-tarla-ac i { font-style: normal; color: var(--ap-mavi); font-size: 0.85rem; font-weight: 600; }
+.ap-tarla-sil { flex-shrink: 0; width: 34px; height: 34px; border: 0; border-radius: 10px; background: none; cursor: pointer; font-size: 1rem; opacity: 0.55; }
+.ap-tarla-sil:hover { opacity: 1; background: rgba(255, 59, 48, 0.12); }
+.ap-tarla-satir.sil-onay { padding: 10px 10px 10px 12px; background: #fff0ef; border-color: rgba(255, 59, 48, 0.35); flex-wrap: wrap; }
+.ap-tarla-satir.sil-onay > span { flex: 1 1 100%; display: flex; flex-direction: column; }
+.ap-tarla-satir.sil-onay small { white-space: normal; }
+.ap-sil-evet { padding: 7px 14px; border: 0; border-radius: 9px; cursor: pointer; background: var(--ap-kirmizi); color: #fff; font: inherit; font-weight: 600; font-size: 0.88rem; }
 .ap-tarla-simge { font-size: 1.2rem; }

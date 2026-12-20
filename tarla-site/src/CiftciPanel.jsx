@@ -10,7 +10,7 @@ import { tarlaAnalizi } from './tarlaAnalizi.js'
 import ProfilPaneli, { basHarfler } from './ProfilPaneli.jsx'
 import {
   hesapOku, hesapYaz, varsayilanHesap, oturumAc, oturumKapat, aktifTarla, aktifTarlaYaz, tarlalariOku,
-  alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum,
+  alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum, tarlaSil,
 } from './hesap.js'
 import { kodla } from './telegramKodu.js'
 import QRCode from 'qrcode'
@@ -572,6 +572,7 @@ export default function CiftciPanel() {
   const setTarla = (t) => { setTarlaS(t); aktifTarlaYaz(t); setTarlalar(tarlalariOku()) }
   const [tarlalar, setTarlalar] = useState(tarlalariOku) // "Tarlalarım" listesi
   const [ekleModu, setEkleModu] = useState(false) // true: seçilen tarla mevcutun üstüne yazılmaz, listeye eklenir
+  const [silinecek, setSilinecek] = useState(null) // silme onayı bekleyen tarlanın sırası
   const [ppAcik, setPpAcik] = useState(false)
   const [kayitNotu, setKayitNotu] = useState(false)
   const [riskAcik, setRiskAcik] = useState(null)
@@ -685,7 +686,8 @@ export default function CiftciPanel() {
       havaGetir(merkez[1], merkez[0]).then((h) => no === istek.current && setHava(h)).catch((e) => no === istek.current && setHavaHata(e.message))
       setSahne(j)
       tarlaAnalizi(j, j.temel).then((a) => no === istek.current && setAnaliz(a)).catch(() => {})
-      if (!tarla?.ornek) tarlaKaydet({ ornek: true, ad: 'Örnek tarla', tur: 'cizim', noktalar: nokta, merkez: [merkez[1], merkez[0]] })
+      // Kayıtlı değilse kaydet. Durum (state) yerine kayıttan bak: tarlalar arasında geçerken state henüz eski tarlayı gösterir
+      if (!aktifTarla()?.ornek) tarlaKaydet({ ornek: true, ad: 'Örnek tarla', tur: 'cizim', noktalar: nokta, merkez: [merkez[1], merkez[0]] })
       setDurum('sonuc')
     } catch {
       setHata('Örnek tarla yüklenemedi.')
@@ -744,6 +746,23 @@ export default function CiftciPanel() {
     setSure(0)
     veriCek(s)
     setDurum('yukleniyor')
+  }
+
+  // Tarlalarım'dan tarla sil. Açık olan silinirse ekran temizlenir; başka tarla varsa listeden seçilir.
+  const tarlayiSil = (i) => {
+    const aktifSilindi = i === aktifIndex()
+    tarlaSil(i)
+    const kalan = tarlalariOku()
+    setTarlalar(kalan)
+    setSilinecek(null)
+    if (aktifSilindi) {
+      istek.current++ // yoldaki eski analiz cevabı ekrana gelmesin
+      setSahne(null); setHava(null); setAnaliz(null); setSecim(null)
+      setTarlaS(kalan.length ? aktifTarla() : null)
+      setEkleModu(kalan.length > 0)
+    } else {
+      setTarlaS(aktifTarla())
+    }
   }
 
   // Profil paneli -> "Tarlamı değiştir": haritaya dön, kayıtlı tarlalar listelensin, yeni seçilen eklensin
@@ -881,17 +900,30 @@ export default function CiftciPanel() {
             {tarlalar.map((t, i) => {
               const u = URUNLER[t.profil?.urun || profil.urun]
               const aktif = i === aktifIndex() && !!sahne
+              const ad = t.ad || `Tarlam ${i + 1}`
+              if (silinecek === i) {
+                return (
+                  <div key={i} className="ap-tarla-satir sil-onay">
+                    <span><b>"{ad}" silinsin mi?</b><small>Tarlanın sınırı, parsel bilgileri ve ürün profili silinir. Geri alınamaz.</small></span>
+                    <button className="ap-sil-evet" onClick={() => tarlayiSil(i)}>Sil</button>
+                    <button className="ap-metin" onClick={() => setSilinecek(null)}>Vazgeç</button>
+                  </div>
+                )
+              }
               return (
-                <button key={i} className={`ap-tarla-satir${aktif ? ' on' : ''}`} onClick={() => tarlayaGec(i)}>
-                  <span className="ap-tarla-simge">🌾</span>
-                  <span>
-                    <b>{t.ad || `Tarlam ${i + 1}`}</b>
-                    <small>
-                      {[t.mahalle || t.ilce, `${(donum(t.alanM2 ?? alanHesapla(t.noktalar))).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} dönüm`, u?.ad].filter(Boolean).join(' · ')}
-                    </small>
-                  </span>
-                  <i>{aktif ? 'Açık' : '›'}</i>
-                </button>
+                <div key={i} className={`ap-tarla-satir${aktif ? ' on' : ''}`}>
+                  <button className="ap-tarla-ac" onClick={() => tarlayaGec(i)}>
+                    <span className="ap-tarla-simge">🌾</span>
+                    <span>
+                      <b>{ad}</b>
+                      <small>
+                        {[t.mahalle || t.ilce, `${(donum(t.alanM2 ?? alanHesapla(t.noktalar))).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} dönüm`, u?.ad].filter(Boolean).join(' · ')}
+                      </small>
+                    </span>
+                    <i>{aktif ? 'Açık' : '›'}</i>
+                  </button>
+                  <button className="ap-tarla-sil" onClick={() => setSilinecek(i)} aria-label={`${ad} tarlasını sil`} title="Tarlayı sil">🗑</button>
+                </div>
               )
             })}
           </div>
