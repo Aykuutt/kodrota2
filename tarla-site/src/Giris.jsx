@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { hesapOku, hesapYaz, varsayilanHesap, aktifTarla, oturumAc, hepsiniSil, donum, alanHesapla } from './hesap.js'
-import { baglantiOku, kurumdanAyril } from './bulut.js'
+import { baglantiOku, kurumdanAyril, bulutVar } from './bulut.js'
 
 // Giriş ekranı: görüntü amaçlı. Şifre yok; bilgiler bu cihazda saklanır.
 // Daha önce tarlasını kaydetmiş çiftçi "Tarlama git" ile doğrudan kendi ekranına gider.
@@ -65,12 +65,14 @@ export default function Giris() {
             </form>
           )}
 
+          {bulutVar && (
           <div className="giris-kart">
             <span className="giris-rozet mavi">Kurum</span>
             <h2>Kooperatif / kurum</h2>
             <p>Davet koduyla bağlanan çiftçilerin tarlalarını tek ekranda takip et, bu gece riskli olanları önceden gör.</p>
             <a className="giris-dugme" href="#kurum" style={{ marginTop: 'auto', textAlign: 'center', textDecoration: 'none' }}>Kurum paneline git ›</a>
           </div>
+          )}
         </div>
 
         <p className="giris-not">Çiftçi girişinde şifre gerekmez, bilgilerin bu cihazda saklanır. Bir kuruma bağlanırsan sadece o kurumla paylaşılır.</p>

@@ -1,4 +1,4 @@
-// Çiftçi hesabı, tarla kaydı, bildirim ayarları, tarla defteri ve uyarı geçmişi.
+// Çiftçi hesabı, tarla kaydı, tarla defteri ve uyarı geçmişi.
 // Şimdilik hepsi bu tarayıcıda (localStorage) tutulur; gerçek hesap sistemi gelince bu dosyanın
 // içi sunucuya bağlanır, ekranlar aynı kalır.
 // Tarlalar bir liste olarak tutulur (birden fazla tarla desteği için hazır); şu an ekran tek tarla gösterir.
@@ -98,20 +98,6 @@ export async function adresBul(lat, lon) {
     mahalle: a.village || a.suburb || a.neighbourhood || a.quarter || a.hamlet || '',
   }
 }
-
-// ---- Bildirim ayarları ----
-export const varsayilanBildirim = () => ({
-  kanal: { telegram: true, sms: false, arama: false },
-  riskler: { don: true, hastalik: true, yagmur: true, sulama: true },
-  esik: 'yuksek', // 'yuksek': sadece dikkat ve üstü, 'hepsi': her gün
-  sabahOzeti: true,
-  sessiz: { acik: false, bas: '22:00', bit: '07:00', donIstisna: true },
-  konum: false,
-  kvkk: false,
-  muhendisPaylas: false,
-})
-export const bildirimOku = () => ({ ...varsayilanBildirim(), ...oku('bildirimAyar', {}) })
-export const bildirimYaz = (b) => yaz('bildirimAyar', b)
 
 // ---- Mühendis / kooperatif ----
 export const muhendisOku = () => oku('muhendis', null)
