@@ -75,6 +75,34 @@ export const URUNLER = {
   },
 }
 
+// ---------- Çiftçinin elle yazdığı ürün ----------
+// Listede olmayan ürün için don eşiği ve hastalık bilgimiz yok: uydurmuyoruz.
+// Profil: { urun: 'diger', urunAdi, urunTur: 'agac' | 'tarla', esik: çiftçinin girdiği kritik sıcaklık ya da null }
+export const URUN_TURU = { tarla: 'Tarla / sebze', agac: 'Ağaç' }
+const DIGER_DONEM = {
+  agac: { uyku: 'Kış uykusu', cicek: 'Çiçeklenme', meyve: 'Meyve gelişimi' },
+  tarla: { bos: 'Tarla boş (ekim öncesi)', fide: 'Fide (ilk yapraklar)', gelisme: 'Gelişme', hasat: 'Hasat dönemi' },
+}
+const AGAC_ADI = /(^|\s)(ceviz|badem|fındık|antep|kestane|kayısı|şeftali|nektarin|erik|armut|ayva|vişne|incir|nar|dut|üzüm|portakal|mandalina|limon|greyfurt|trabzon)/
+
+export const turTahmin = (ad) => (AGAC_ADI.test(ad.toLocaleLowerCase('tr-TR')) ? 'agac' : 'tarla')
+export const digerDonem = (tur, tarih = new Date()) =>
+  tur === 'agac' ? ([11, 12, 1, 2].includes(tarih.getMonth() + 1) ? 'uyku' : 'meyve') : 'gelisme'
+
+// Yazılan ad listedeki bir ürünse onun kimliğini döner ("zeytin" -> 'zeytin')
+export function listedekiUrun(ad) {
+  const a = ad.trim().toLocaleLowerCase('tr-TR')
+  return Object.keys(URUNLER).find((id) => URUNLER[id].ad.toLocaleLowerCase('tr-TR') === a) || (a === 'pancar' ? 'pancar' : undefined)
+}
+
+// Profildeki ürünün bilgisi: listedeki ürün ya da elle yazılan
+export function urunBilgisi(profil) {
+  if (profil.urun !== 'diger') return URUNLER[profil.urun]
+  const donemler = Object.fromEntries(Object.entries(DIGER_DONEM[profil.urunTur]).map(([id, ad]) =>
+    [id, { ad, t10: id === 'bos' ? null : profil.esik ?? null, t90: null }]))
+  return { ad: profil.urunAdi, tur: profil.urunTur, kaynak: 'Çiftçinin kendi girdiği değer', donemler }
+}
+
 export const SULAMA = {
   damla: 'Damla',
   yagmurlama: 'Yağmurlama',
@@ -104,6 +132,7 @@ const ANAHTAR = 'tarlaProfili'
 export function profilOku() {
   try {
     const p = JSON.parse(localStorage.getItem(ANAHTAR))
+    if (p?.urun === 'diger') return p.urunAdi && DIGER_DONEM[p.urunTur]?.[p.donem] ? p : null
     if (p && URUNLER[p.urun] && URUNLER[p.urun].donemler[p.donem]) {
       // Dönemi çiftçi elle seçmediyse bugünün tarihine göre güncelle
       if (!p.donemElle) p.donem = onerilenDonem(p.urun)

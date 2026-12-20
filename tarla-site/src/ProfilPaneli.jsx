@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { URUNLER, SULAMA, EKIPMAN } from './urunler.js'
+import { urunBilgisi, SULAMA, EKIPMAN } from './urunler.js'
 import { SEVIYE_ADI } from './risk.js'
 import {
   alanHesapla, donum, adresBul, bildirimOku, bildirimYaz, muhendisOku, muhendisYaz,
@@ -13,7 +13,7 @@ import {
 const sayi = (v, b = 0) => v.toLocaleString('tr-TR', { maximumFractionDigits: b })
 const AYLAR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']
 const tarihYaz = (t) => { const [y, a, g] = t.split('-').map(Number); return `${g} ${AYLAR[a - 1]} ${y}` }
-const SIRA = { kritik: 0, yuksek: 1, orta: 2, dusuk: 3 }
+const SIRA = { kritik: 0, yuksek: 1, orta: 2, bilgi: 2.5, dusuk: 3 }
 
 export function basHarfler(hesap) {
   const s = [hesap?.ad, hesap?.soyad].filter(Boolean).map((x) => x.trim()[0]?.toLocaleUpperCase('tr-TR')).join('')
@@ -73,7 +73,7 @@ function Tarlam({ tarla, setTarla, profil, onProfil, onTarlaDegistir }) {
   const [bilgi, setBilgi] = useState('')
   const degis = (x) => { const y = { ...t, ...x }; setT(y); setTarla(y) }
   const alan = t.alanM2 ?? alanHesapla(t.noktalar)
-  const urun = URUNLER[profil.urun]
+  const urun = urunBilgisi(profil)
 
   const konumdanDoldur = async () => {
     setBilgi('Adres bulunuyor…')
@@ -281,7 +281,7 @@ function Gecmis() {
           {gunler.map((x) => (
             <div key={x.gun} className={`pp-satir pp-gecmis ${x.seviye}`}>
               <span><b>{tarihYaz(x.gun)} · {x.ad}</b><small>{x.ozet}</small></span>
-              <em className="pp-seviye">{SEVIYE_ADI[x.seviye]}</em>
+              <em className="pp-seviye">{x.seviyeAdi || SEVIYE_ADI[x.seviye]}</em>
             </div>
           ))}
         </div>
@@ -321,7 +321,7 @@ const SAYFALAR = {
 
 export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil, onProfil, onTarlaDegistir, onTarlalarim, onSonSulama, onCikis, onKapat }) {
   const [sayfa, setSayfa] = useState(null)
-  const urun = URUNLER[profil.urun]
+  const urun = urunBilgisi(profil)
   const alan = tarla ? (tarla.alanM2 ?? alanHesapla(tarla.noktalar)) : 0
   const m = muhendisOku()
   const defterSay = defterOku().length

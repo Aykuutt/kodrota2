@@ -709,6 +709,7 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .ap-oneri { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 0.68rem; font-weight: 600; background: #e3f6e8; color: #1f8f4e; }
 .ap-not { margin: 10px 0 0; font-size: 0.85rem; color: var(--ap-ikincil); line-height: 1.45; }
 .ap-alan { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 0.88rem; }
+.ap-tur { margin-top: 10px; }
 .ap-alan i { color: #86868b; font-style: normal; }
 .ap-alan input { padding: 11px 12px; border-radius: 12px; border: 0; background: #fff; font: inherit; font-size: 16px; color: var(--ap-yazi); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
 .ap-sayfa .ap-dugme { margin-top: 22px; }
@@ -730,6 +731,8 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 /* ---- Sonuç: Özet ---- */
 .ap .uydu-panel.sekmeli .ap-ozet, .ap .uydu-panel.sekmeli .ap-riskler { margin-top: 2px; }
 .ap-ajan { padding: 16px; border-radius: 18px; margin-bottom: 16px; background: #e8f7ec; }
+.ap-ajan.bilgi, .ap-gun.bilgi { background: #f0f0f3; } .ap-gun.bilgi i { color: #6e6e73; }
+.ap-risk.bilgi .ap-rozet { background: #e8e8ed; color: #55555a; }
 .ap-ajan.orta { background: #fff7d6; }
 .ap-ajan.yuksek { background: #ffeedb; }
 .ap-ajan.kritik { background: #ffe5e3; }
@@ -851,6 +854,7 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .ap-risk-kart-ust i { font-style: normal; }
 .ap-risk-kart b { font-size: 1.05rem; color: #1f8f4e; }
 .ap-risk-kart small { font-size: 0.72rem; color: var(--ap-ikincil); }
+.ap-risk-kart.bilgi { background: #f0f0f3; } .ap-risk-kart.bilgi b { color: #6e6e73; }
 .ap-risk-kart.orta { background: #fff7d6; } .ap-risk-kart.orta b { color: #a05a00; }
 .ap-risk-kart.yuksek { background: #ffeedb; } .ap-risk-kart.yuksek b { color: #c93400; }
 .ap-risk-kart.kritik { background: #ffe5e3; } .ap-risk-kart.kritik b { color: #d70015; }
@@ -970,6 +974,7 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .pp-isabet span { font-size: 0.85rem; line-height: 1.45; color: #3a3a3c; }
 .pp-gecmis small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pp-seviye { font-style: normal; flex: none; font-size: 0.72rem; font-weight: 600; padding: 3px 9px; border-radius: 980px; background: #e3f6e8; color: #1f8f4e; }
+.pp-gecmis.bilgi .pp-seviye { background: #e8e8ed; color: #55555a; }
 .pp-gecmis.orta .pp-seviye { background: #fff2c2; color: #a05a00; }
 .pp-gecmis.yuksek .pp-seviye { background: #ffe2c6; color: #c93400; }
 .pp-gecmis.kritik .pp-seviye { background: #ffd6d3; color: #d70015; }

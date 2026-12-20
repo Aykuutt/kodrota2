@@ -3,7 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import UyduView from './UyduView.jsx'
 import { havaGetir, havaGetirTarih, riskleriHesapla, donHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI, GUVEN_ADI } from './risk.js'
-import { URUNLER, SULAMA, EKIPMAN, onerilenDonem, varsayilanProfil, profilOku, profilYaz } from './urunler.js'
+import { URUNLER, URUN_TURU, SULAMA, EKIPMAN, urunBilgisi, turTahmin, digerDonem, listedekiUrun, onerilenDonem, varsayilanProfil, profilOku, profilYaz } from './urunler.js'
 import { iller, ilceler, mahalleler, yerBul } from './yerler.js'
 import { karoListesi, karoCizgileri, tarlaBul, TARLA_KAYNAK } from './tarlalar.js'
 import { tarlaAnalizi } from './tarlaAnalizi.js'
@@ -203,32 +203,75 @@ function Secenekler({ secenekler, deger, onSec, oneri }) {
 // ---------- Profil ----------
 function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
   const [p, setP] = useState(profil)
-  const urun = URUNLER[p.urun]
-  const oneri = onerilenDonem(p.urun)
+  const diger = p.urun === 'diger'
+  const urun = urunBilgisi(p)
+  const oneri = diger ? null : onerilenDonem(p.urun)
+  // Türü çiftçi seçmediyse yazdığı addan tahmin et
+  const [turElle, setTurElle] = useState(diger && p.urunTur !== turTahmin(p.urunAdi))
+  const turSec = (q, urunTur) => (urunTur === q.urunTur ? q : { ...q, urunTur, donem: digerDonem(urunTur), esik: null })
+  const kaydet = () => {
+    if (!diger) return onKaydet(p)
+    const bilinen = listedekiUrun(p.urunAdi)
+    if (bilinen) return onKaydet({ ...p, urun: bilinen, donem: onerilenDonem(bilinen), donemElle: false })
+    onKaydet({ ...p, urunAdi: p.urunAdi.trim(), donemElle: true })
+  }
   const donemler = Object.fromEntries(Object.entries(urun.donemler).map(([id, d]) => [id, d.ad]))
   const d = urun.donemler[p.donem]
 
   return (
     <div className="ap-perde" onClick={onKapat}>
-      <form className="ap-sayfa" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onKaydet(p) }}>
+      <form className="ap-sayfa" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); kaydet() }}>
         <div className="ap-tutamac" />
         <h2>Tarla profili</h2>
         <p className="ap-ikincil">{ilk ? 'Uydu verisi bu sırada hazırlanıyor. ' : ''}Tavsiyeler ürününe, dönemine ve ekipmanına göre değişir.</p>
 
         <h3>Ne yetiştiriyorsun?</h3>
         <Secenekler
-          secenekler={Object.fromEntries(Object.entries(URUNLER).map(([id, u]) => [id, u.ad]))}
+          secenekler={{ ...Object.fromEntries(Object.entries(URUNLER).map(([id, u]) => [id, u.ad])), diger: '+ Başka ürün yaz' }}
           deger={p.urun}
-          onSec={(id) => setP({ ...p, urun: id, donem: onerilenDonem(id), donemElle: false })}
+          onSec={(id) => {
+            if (id === p.urun) return
+            if (id !== 'diger') return setP({ ...p, urun: id, donem: onerilenDonem(id), donemElle: false })
+            const urunTur = p.urunTur || 'tarla'
+            setP({ ...p, urun: id, urunAdi: p.urunAdi || '', urunTur, donem: digerDonem(urunTur), esik: null })
+          }}
         />
+        {diger && (
+          <>
+            <label className="ap-alan">
+              <span>Ürününün adı</span>
+              <input type="text" required pattern=".*\S.*" maxLength={30} autoFocus={!p.urunAdi} placeholder="Örneğin domates, buğday, ceviz" value={p.urunAdi}
+                onChange={(e) => {
+                  const q = { ...p, urunAdi: e.target.value, esik: null } // eski ürünün derecesi yenisine geçmesin
+                  setP(turElle ? q : turSec(q, turTahmin(e.target.value)))
+                }} />
+            </label>
+            <div className="ap-tur">
+              <Secenekler secenekler={URUN_TURU} deger={p.urunTur} onSec={(t) => { setTurElle(true); setP(turSec(p, t)) }} />
+            </div>
+          </>
+        )}
 
         <h3>Şu an hangi dönemde?</h3>
-        <Secenekler secenekler={donemler} deger={p.donem} oneri={oneri} onSec={(id) => setP({ ...p, donem: id, donemElle: id !== oneri })} />
-        <p className="ap-not">
+        <Secenekler secenekler={donemler} deger={p.donem} oneri={oneri} onSec={(id) => setP({ ...p, donem: id, donemElle: id !== oneri, ...(diger && id !== p.donem && { esik: null }) })} />
+        {diger && p.donem !== 'bos' && (
+          <label className="ap-alan">
+            <span>Bu dönemde kaç derecede dondan zarar görür? <i>(biliyorsan)</i></span>
+            <input type="number" step="0.1" min="-40" max="10" placeholder="Örneğin -2" value={p.esik ?? ''}
+              onChange={(e) => setP({ ...p, esik: e.target.value === '' ? null : +e.target.value })} />
+          </label>
+        )}
+        {diger ? (
+          <p className="ap-not">
+            {p.donem === 'bos' ? 'Bu dönemde tarlada dondan etkilenecek bitki yok.'
+              : p.esik != null ? 'Don uyarısı senin yazdığın dereceye göre verilir.'
+                : 'Bu ürünün don eşiğini bilmiyoruz. Boş bırakırsan sıcaklıkları gösteririz ama risk seviyesi vermeyiz.'}
+          </p>
+        ) : <p className="ap-not">
           {d.t10 != null
             ? <>Bu dönemde <b>{d.t10.toLocaleString('tr-TR')} °C</b> ve altında zarar başlar{d.t90 != null && <>, <b>{d.t90.toLocaleString('tr-TR')} °C</b> ve altında ağır zarar</>}. Önerilen dönem bugünün tarihine göre; tarlanda farklıysa değiştir.</>
             : 'Bu dönemde tarlada dondan etkilenecek bitki yok.'}
-        </p>
+        </p>}
 
         <h3>Nasıl suluyorsun?</h3>
         <Secenekler secenekler={SULAMA} deger={p.sulama} onSec={(id) => setP({ ...p, sulama: id })} />
@@ -243,7 +286,7 @@ function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
         <Secenekler secenekler={EKIPMAN} deger={p.ekipman} onSec={(id) => setP({ ...p, ekipman: id })} />
 
         <button className="ap-dugme" type="submit">{ilk ? 'Kaydet ve tarlamı göster' : 'Kaydet'}</button>
-        <p className="ap-kaynak">Kritik sıcaklıklar: {d.kaynak || urun.kaynak}. Yöntem MGM Zirai Don Uyarı Sistemi'ne dayanır; değerler yaklaşıktır.</p>
+        {!diger && <p className="ap-kaynak">Kritik sıcaklıklar: {d.kaynak || urun.kaynak}. Yöntem MGM Zirai Don Uyarı Sistemi'ne dayanır; değerler yaklaşıktır.</p>}
       </form>
     </div>
   )
@@ -436,8 +479,9 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onRis
   if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
   const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
   const don = liste[0]
-  const urun = URUNLER[profil.urun]
+  const urun = urunBilgisi(profil)
   const d = urun.donemler[profil.donem]
+  const diger = profil.urun === 'diger'
   const notlar = tarlaNotlari(analiz, profil)
   const s = hava.saatler[hava.simdi]
   const sesMetni = [
@@ -499,12 +543,16 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onRis
         </p>
       )}
 
-      <button className="ap-gecmis" onClick={onGecmis}>
-        <span>Geçmiş bir don gecesini bu tarlada dene</span>
-        <b>{GECMIS_OLAY.ad} ›</b>
-      </button>
+      {/* Geçmiş don gecesi ve Telegram botu sadece listedeki ürünleri tanıyor */}
+      {!diger && (
+        <button className="ap-gecmis" onClick={onGecmis}>
+          <span>Geçmiş bir don gecesini bu tarlada dene</span>
+          <b>{GECMIS_OLAY.ad} ›</b>
+        </button>
+      )}
+      {diger && <p className="ap-ikincil">Telegram botu şimdilik yalnızca listedeki ürünleri tanıyor; {urun.ad} için kullanılamıyor.</p>}
 
-      {merkez && <TelegramBagla merkez={merkez} profil={profil} />}
+      {merkez && !diger && <TelegramBagla merkez={merkez} profil={profil} />}
 
       <div className="ap-olcum">
         <div><span>Şu an</span><b>{Math.round(hava.anlik)} °C</b></div>
@@ -849,6 +897,7 @@ export default function CiftciPanel() {
           key={sahne.anahtar}
           disVeri={sahne}
           temel={sahne.temel}
+          urun={{ urun: profil.urun, donem: profil.donem, ad: profil.urunAdi, tur: urunBilgisi(profil).tur }}
           ust={sahne.ornek ? `${ad ? `Merhaba ${ad} · ` : ''}Örnek tarla` : ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
           geri={null}
           sekmeIstek={sekmeIstek}
@@ -898,7 +947,7 @@ export default function CiftciPanel() {
           <div className="ap-tarlalarim">
             <h3 className="ap-baslik">Tarlalarım <span>{tarlalar.length} tarla</span></h3>
             {tarlalar.map((t, i) => {
-              const u = URUNLER[t.profil?.urun || profil.urun]
+              const u = urunBilgisi(t.profil || profil)
               const aktif = i === aktifIndex() && !!sahne
               const ad = t.ad || `Tarlam ${i + 1}`
               if (silinecek === i) {
@@ -963,7 +1012,7 @@ export default function CiftciPanel() {
         </button>
         <button className="ap-ornek" onClick={ornekGoster}>Örnek tarlayı göster <span>Burdur ovası · hazır uydu verisi</span></button>
         <button className="ap-profil kucuk" onClick={() => setProfilAcik(true)}>
-          <span>{URUNLER[profil.urun].ad} · {URUNLER[profil.urun].donemler[profil.donem].ad}</span>
+          <span>{urunBilgisi(profil).ad} · {urunBilgisi(profil).donemler[profil.donem].ad}</span>
           <b>Profil ›</b>
         </button>
       </div>

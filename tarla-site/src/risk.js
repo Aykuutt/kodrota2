@@ -3,7 +3,7 @@
 // ve hangi veriye dayandığını "nedenler" listesinde söyler.
 // Open-Meteo: ücretsiz, hesapsız, ticari olmayan kullanım. Kaynak gösterilmeli (CC BY 4.0).
 
-import { URUNLER, PASIF, EKIPMAN, SULAMA } from './urunler.js'
+import { urunBilgisi, PASIF, EKIPMAN, SULAMA } from './urunler.js'
 import { YON_ADI } from './tarlaAnalizi.js'
 
 export const HAVA_KAYNAK = 'Hava verisi: Open-Meteo.com (CC BY 4.0)'
@@ -91,8 +91,8 @@ const derece = (v) => `${r1(v)} °C`
 const r2 = (v) => v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 // seviye: 'kritik' > 'yuksek' > 'orta' > 'dusuk'
-export const SEVIYE_ADI = { kritik: 'Çok yüksek', yuksek: 'Yüksek', orta: 'Dikkat', dusuk: 'Düşük' }
-const SIRA = { kritik: 0, yuksek: 1, orta: 2, dusuk: 3 }
+export const SEVIYE_ADI = { kritik: 'Çok yüksek', yuksek: 'Yüksek', orta: 'Dikkat', dusuk: 'Düşük', bilgi: 'Eşik yok' }
+const SIRA = { kritik: 0, yuksek: 1, orta: 2, bilgi: 2.5, dusuk: 3 }
 // Ajanın kendi tahminine ne kadar güvendiği (açıklanabilirlik: her güvenin nedeni de söylenir)
 export const GUVEN_ADI = { yuksek: 'Yüksek', orta: 'Orta', dusuk: 'Düşük' }
 const GUVEN_SIRA = ['yuksek', 'orta', 'dusuk']
@@ -142,7 +142,7 @@ function ekipmanTavsiyesi(ekipman, en, simdiT, radyasyon) {
 }
 
 function don(hava, profil, analiz) {
-  const urun = URUNLER[profil.urun]
+  const urun = urunBilgisi(profil)
   const d = urun.donemler[profil.donem]
   const { saatler, simdi } = hava
   const simdiT = saatler[simdi].t
@@ -227,7 +227,7 @@ const HASTALIK = {
 }
 
 function hastalik({ saatler, simdi }, profil) {
-  const urun = URUNLER[profil.urun]
+  const urun = urunBilgisi(profil)
   const d = urun.donemler[profil.donem]
   const h = HASTALIK[profil.urun]
   const pencere = saatler.slice(Math.max(0, simdi - 48), simdi + 24)
@@ -266,9 +266,34 @@ function hastalik({ saatler, simdi }, profil) {
   return { id: 'hastalik', ad: 'Hastalık', seviye, ozet, oneri, nedenler, guven, kaynak: 'Nem ve sıcaklık eşikleri yaklaşıktır; ziraat mühendisiyle doğrulanmalı.' }
 }
 
+// ---- Elle yazılan ürün: eşiğini bilmediğimiz yerde "risk yok" demek yanlış olur, bilmediğimizi söyleriz ----
+function donEsiksiz(hava, profil, r) {
+  const simdiT = hava.saatler[hava.simdi].t
+  const g = [...r.gunler].sort((a, b) => a.etkin - b.etkin)[0]
+  const ad = profil.urunAdi
+  return {
+    id: r.id, ad: r.ad, seviye: 'bilgi', gunler: r.gunler.map((x) => ({ ...x, seviye: 'bilgi' })),
+    ozet: `${ad} için don eşiğini bilmiyoruz, o yüzden risk seviyesi veremiyoruz. 4 gün içinde en düşük ${derece(g.en.sicaklik)} (${ne(g.en.t, simdiT)}) bekleniyor${g.etkin <= 0 ? '; bitki seviyesinde sıfırın altına inebilir, ürünün dona hassassa önlem al' : ''}. Eşiği biliyorsan profiline yaz.`,
+    nedenler: [
+      `En soğuk an ${ne(g.en.t, simdiT)}: hava ${derece(g.en.sicaklik)}, tahmini bitki seviyesi ${derece(g.etkin)}`,
+      `${ad} listemizde yok: kritik sıcaklığını ziraat mühendisine sorup profiline ekleyebilirsin`,
+    ],
+  }
+}
+
+function hastalikBilinmeyen({ saatler, simdi }, profil) {
+  const pencere = saatler.slice(Math.max(0, simdi - 48), simdi + 24)
+  const nemli = pencere.filter((s) => s.nem >= 90).length
+  return {
+    id: 'hastalik', ad: 'Hastalık', seviye: 'bilgi', seviyeAdi: 'Bilgi yok',
+    ozet: `${profil.urunAdi} hastalıkları için kuralımız yok. Son 48 saat ve yarın toplam ${nemli} saat nem %90 ve üstü${nemli >= 12 ? '; uzun süre ıslak kalan yaprakta mantar riski artar, yaprakları kontrol et' : ''}.`,
+    nedenler: [`Nem %90 ve üstü: ${nemli} saat (yaprak ıslaklığı belirtisi)`],
+  }
+}
+
 // ---- Yağmur ----
 function yagmur({ saatler, simdi }, profil) {
-  const urun = URUNLER[profil.urun]
+  const urun = urunBilgisi(profil)
   const ileri = saatler.slice(simdi, simdi + 48)
   const toplam = top(ileri, (s) => s.yagis)
   const ilk = ileri.find((s) => s.yagis >= 0.2)
@@ -303,7 +328,7 @@ function yagmur({ saatler, simdi }, profil) {
 
 // ---- Sulama ----
 function sulama({ saatler, simdi }, profil) {
-  const urun = URUNLER[profil.urun]
+  const urun = urunBilgisi(profil)
   const d = urun.donemler[profil.donem]
   const ileri = saatler.slice(simdi, simdi + 72)
   const nem = saatler[simdi].toprakNem
@@ -396,7 +421,10 @@ export function donHesapla(hava, profil, analiz) {
 
 export function riskleriHesapla(hava, profil, analiz) {
   const buyuk = (s) => s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1)
-  const liste = [don(hava, profil, analiz), hastalik(hava, profil), yagmur(hava, profil), sulama(hava, profil)]
+  const diger = profil.urun === 'diger' && profil.donem !== 'bos'
+  let d = don(hava, profil, analiz)
+  if (diger && profil.esik == null) d = donEsiksiz(hava, profil, d)
+  const liste = [d, profil.urun === 'diger' ? hastalikBilinmeyen(hava, profil) : hastalik(hava, profil), yagmur(hava, profil), sulama(hava, profil)]
     .map((r) => ({ ...r, ozet: buyuk(r.ozet), oneri: r.oneri ? buyuk(r.oneri) : null }))
   // İlk söylenecek: en yüksek risk (eşitse don > hastalık > yağmur > sulama)
   const oncelikli = [...liste].sort((a, b) => SIRA[a.seviye] - SIRA[b.seviye])[0]
