@@ -4,15 +4,13 @@ import 'leaflet/dist/leaflet.css'
 import UyduView from './UyduView.jsx'
 import { havaGetir, havaGetirTarih, riskleriHesapla, donHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI } from './risk.js'
 import { URUNLER, SULAMA, EKIPMAN, onerilenDonem, varsayilanProfil, profilOku, profilYaz } from './urunler.js'
+import { iller, ilceler, mahalleler, yerBul } from './yerler.js'
+import { karoListesi, karoCizgileri, tarlaBul, TARLA_KAYNAK } from './tarlalar.js'
 import { tarlaAnalizi } from './tarlaAnalizi.js'
 
 // Çiftçi paneli: 1) haritadan tarlayı seç  2) tarla profili (ürün, dönem, sulama, ekipman)
 // 3) uydu + hava verisi canlı çekilir  4) özet, 4 günlük don takvimi, riskler ve 3D tarla
-const BOYUTLAR = [
-  { ad: 'Küçük', m: 100 },
-  { ad: 'Orta', m: 200 },
-  { ad: 'Büyük', m: 400 },
-]
+const TARLA_ZUMU = 15 // tarla sınırları bu yakınlıktan sonra görünür ve seçilir
 const TURKIYE = { merkez: [39.2, 34.5], zum: 6 }
 const MESAJLAR = [
   'Uydunun tarlanın üzerinden geçtiği günler taranıyor…',
@@ -23,11 +21,6 @@ const MESAJLAR = [
   '3D tarla hazırlanıyor…',
 ]
 
-function kare([lat, lon], m) {
-  const dLat = m / 2 / 110574
-  const dLon = m / 2 / (111320 * Math.cos((lat * Math.PI) / 180))
-  return [[lon - dLon, lat - dLat], [lon + dLon, lat - dLat], [lon + dLon, lat + dLat], [lon - dLon, lat + dLat]]
-}
 const merkezi = (noktalar) => [
   noktalar.reduce((s, p) => s + p[1], 0) / noktalar.length,
   noktalar.reduce((s, p) => s + p[0], 0) / noktalar.length,
@@ -35,7 +28,7 @@ const merkezi = (noktalar) => [
 const kucuk = (s) => s.toLocaleLowerCase('tr-TR')
 
 // ---------- Harita ----------
-function Harita({ gorunum, haritaRef, secim, setSecim, mod, boyut }) {
+function Harita({ gorunum, haritaRef, secim, onTikla, sinirlar, onSinirHata }) {
   const kutuRef = useRef(null)
   const katmanRef = useRef(null)
 
@@ -57,26 +50,54 @@ function Harita({ gorunum, haritaRef, secim, setSecim, mod, boyut }) {
     return () => { harita.remove(); haritaRef.current = null }
   }, [])
 
+  const tiklaRef = useRef(onTikla)
+  tiklaRef.current = onTikla
   useEffect(() => {
     const harita = haritaRef.current
-    const tikla = (e) => {
-      const p = [e.latlng.lat, e.latlng.lng]
-      if (mod === 'kare') setSecim({ tur: 'kare', merkez: p, noktalar: kare(p, boyut) })
-      else setSecim((s) => ({ tur: 'cizim', noktalar: [...(s?.tur === 'cizim' ? s.noktalar : []), [p[1], p[0]]] }))
-    }
-    harita.on('click', tikla)
-    return () => harita.off('click', tikla)
-  }, [mod, boyut, setSecim])
+    harita.on('click', (e) => tiklaRef.current(e.latlng.lat, e.latlng.lng, harita.getZoom()))
+  }, [])
 
+  // Görünen yerdeki tarla sınırlarını çiz
   useEffect(() => {
-    if (secim?.tur === 'kare') setSecim({ ...secim, noktalar: kare(secim.merkez, boyut) })
-  }, [boyut])
+    if (!sinirlar) return
+    const harita = haritaRef.current
+    const katman = L.layerGroup().addTo(harita)
+    const cizer = L.canvas({ padding: 0.3 })
+    const cizili = new Map()
+    let bitti = false
+    const yenile = () => {
+      const b = harita.getBounds()
+      const gerekli = harita.getZoom() < TARLA_ZUMU ? [] : karoListesi({ kuzey: b.getNorth(), guney: b.getSouth(), dogu: b.getEast(), bati: b.getWest() })
+      const adlar = new Set(gerekli.map((k) => k.join('/')))
+      for (const [ad, c] of cizili) if (!adlar.has(ad)) { if (c) katman.removeLayer(c); cizili.delete(ad) }
+      for (const [x, y] of gerekli) {
+        const ad = `${x}/${y}`
+        if (cizili.has(ad)) continue
+        cizili.set(ad, null)
+        karoCizgileri(x, y).then((parcalar) => {
+          if (bitti || !cizili.has(ad) || cizili.get(ad)) return
+          const c = L.polyline(parcalar, { renderer: cizer, interactive: false, color: '#fff', weight: 1.2, opacity: 0.75 })
+          cizili.set(ad, c)
+          katman.addLayer(c)
+        }).catch(() => { cizili.delete(ad); if (!bitti) onSinirHata() })
+      }
+    }
+    harita.on('moveend', yenile)
+    harita.attributionControl.addAttribution(TARLA_KAYNAK)
+    yenile()
+    return () => {
+      bitti = true
+      harita.off('moveend', yenile)
+      harita.attributionControl?.removeAttribution(TARLA_KAYNAK)
+      katman.remove()
+    }
+  }, [sinirlar])
 
   useEffect(() => {
     const katman = katmanRef.current
     katman.clearLayers()
     if (!secim?.noktalar.length) return
-    const ll = secim.noktalar.map(([lon, lat]) => [lat, lon])
+    const ll = (secim.cizgi || secim.noktalar).map(([lon, lat]) => [lat, lon])
     const stil = { color: '#34c759', weight: 3, fillColor: '#34c759', fillOpacity: 0.2 }
     if (ll.length >= 3) L.polygon(ll, stil).addTo(katman)
     else if (ll.length === 2) L.polyline(ll, stil).addTo(katman)
@@ -84,6 +105,56 @@ function Harita({ gorunum, haritaRef, secim, setSecim, mod, boyut }) {
   }, [secim])
 
   return <div ref={kutuRef} className="ciftci-harita" />
+}
+
+// ---------- Köy / mahalle seçimi ----------
+function YerSecici({ onSec, setBilgi }) {
+  const [liste, setListe] = useState({ il: [], ilce: [], mahalle: [] })
+  const [s, setS] = useState({ il: '', ilce: '', mahalle: '' })
+  const istek = useRef(0)
+
+  const doldur = (alan, is) => {
+    const no = ++istek.current
+    is.then((l) => no === istek.current && setListe((x) => ({ ...x, [alan]: l })))
+      .catch((e) => no === istek.current && setBilgi(e.message))
+  }
+  useEffect(() => {
+    doldur('il', iller())
+    return () => { istek.current = -1 }
+  }, [])
+
+  const ilSec = (il) => {
+    setS({ il, ilce: '', mahalle: '' })
+    setListe((x) => ({ ...x, ilce: [], mahalle: [] }))
+    if (il) doldur('ilce', ilceler(il))
+  }
+  const ilceSec = (ilce) => {
+    setS((x) => ({ ...x, ilce, mahalle: '' }))
+    setListe((x) => ({ ...x, mahalle: [] }))
+    if (ilce) doldur('mahalle', mahalleler(ilce))
+  }
+  const mahalleSec = (mahalle) => {
+    setS((x) => ({ ...x, mahalle }))
+    if (!mahalle) return
+    const bul = (l, id) => l.find((o) => String(o.id) === id)
+    const m = bul(liste.mahalle, mahalle)
+    onSec({ il: bul(liste.il, s.il).ad, ilce: bul(liste.ilce, s.ilce).ad, mahalle: m.yalin || m.ad })
+  }
+  const secenekler = (l) => l.map((o) => <option key={o.id} value={o.id}>{o.ad}</option>)
+
+  return (
+    <div className="ap-yer">
+      <select aria-label="İl" value={s.il} onChange={(e) => ilSec(e.target.value)}>
+        <option value="">İl</option>{secenekler(liste.il)}
+      </select>
+      <select aria-label="İlçe" value={s.ilce} disabled={!liste.ilce.length} onChange={(e) => ilceSec(e.target.value)}>
+        <option value="">İlçe</option>{secenekler(liste.ilce)}
+      </select>
+      <select className="genis" aria-label="Mahalle ya da köy" value={s.mahalle} disabled={!liste.mahalle.length} onChange={(e) => mahalleSec(e.target.value)}>
+        <option value="">Mahalle / köy</option>{secenekler(liste.mahalle)}
+      </select>
+    </div>
+  )
 }
 
 // ---------- Ortak küçük parçalar ----------
@@ -345,10 +416,9 @@ export default function CiftciPanel() {
   const [gecmisAcik, setGecmisAcik] = useState(false)
   const [ilkProfil, setIlkProfil] = useState(false)
   const [profil, setProfil] = useState(() => profilOku() || varsayilanProfil())
-  const [mod, setMod] = useState('kare')
-  const [boyut, setBoyut] = useState(200)
+  const [mod, setMod] = useState('dokun')
+  const tarlaIstek = useRef(0)
   const [secim, setSecim] = useState(null)
-  const [ara, setAra] = useState('')
   const [bilgi, setBilgi] = useState('')
   const [sahne, setSahne] = useState(null)
   const [analiz, setAnaliz] = useState(null)
@@ -358,11 +428,52 @@ export default function CiftciPanel() {
   const [sure, setSure] = useState(0)
   const istek = useRef(0)
 
-  const hazir = secim?.noktalar.length >= 3
+  const hazir = secim?.noktalar.length >= 3 && !secim.uyari
 
   const git = (lat, lon, zum) => {
     gorunum.current = { merkez: [lat, lon], zum }
     haritaRef.current?.setView([lat, lon], zum)
+  }
+
+  const modSec = (m) => {
+    tarlaIstek.current++ // yoldaki eski cevap yeni seçimin üstüne yazmasın
+    setMod(m); setSecim(null); setBilgi('')
+  }
+
+  const haritaTikla = async (lat, lon, zum) => {
+    if (mod === 'cizim') return setSecim((s) => ({ tur: 'cizim', noktalar: [...(s?.noktalar || []), [lon, lat]] }))
+    const no = ++tarlaIstek.current
+    setSecim(null)
+    if (zum < TARLA_ZUMU) {
+      setBilgi(zum + 4 < TARLA_ZUMU ? 'Biraz yaklaştım. Tarlana doğru dokunmaya devam et.' : 'Tarla sınırları görününce tarlana dokun.')
+      return git(lat, lon, Math.min(zum + 4, TARLA_ZUMU + 1))
+    }
+    setBilgi('Tarlan bulunuyor…')
+    try {
+      const t = await tarlaBul(lat, lon)
+      if (no !== tarlaIstek.current) return
+      setSecim(t)
+      setBilgi(t ? '' : 'Burada kayıtlı tarla sınırı yok. "Sınırını çiz" ile kendin çizebilirsin.')
+    } catch {
+      if (no === tarlaIstek.current) setBilgi('Tarla sınırları alınamadı. Tekrar dokun ya da sınırını çiz.')
+    }
+  }
+
+  const yereGit = async ({ il, ilce, mahalle }) => {
+    const no = ++tarlaIstek.current
+    setSecim(null); setBilgi('Haritada aranıyor…')
+    const ad = (...p) => p.filter(Boolean).join(', ')
+    const ilceAdi = ilce === 'Merkez' ? '' : ilce
+    try {
+      const koy = await yerBul(ad(mahalle, ilceAdi, il))
+      const yer = koy || (await yerBul(ad(ilceAdi, il)))
+      if (no !== tarlaIstek.current) return
+      if (!yer) return setBilgi('Haritada bulunamadı. Haritadan kendin yaklaşabilirsin.')
+      setBilgi(koy ? '' : 'Köy haritada bulunamadı, ilçeye geldik. Tarlana doğru yaklaş.')
+      git(...yer, koy ? TARLA_ZUMU : 12)
+    } catch {
+      if (no === tarlaIstek.current) setBilgi('Arama yapılamadı. Biraz sonra tekrar dene.')
+    }
   }
 
   const konumum = () => {
@@ -375,27 +486,11 @@ export default function CiftciPanel() {
     )
   }
 
-  const aramaYap = async (e) => {
-    e.preventDefault()
-    if (!ara.trim()) return
-    setBilgi('Aranıyor…')
-    try {
-      const u = new URL('https://nominatim.openstreetmap.org/search')
-      u.search = new URLSearchParams({ format: 'json', limit: 1, countrycodes: 'tr', 'accept-language': 'tr', q: ara.trim() })
-      const [y] = await (await fetch(u)).json()
-      if (!y) return setBilgi('Bulunamadı. Köy, ilçe ya da il adı yazmayı dene.')
-      setBilgi('')
-      git(+y.lat, +y.lon, 15)
-    } catch {
-      setBilgi('Arama yapılamadı.')
-    }
-  }
-
   // Veriyi hemen çekmeye başla; çiftçi profili doldururken uydu verisi hazırlanır.
   const veriCek = async () => {
     const no = ++istek.current
     setHata(null); setHava(null); setHavaHata(null); setSahne(null); setAnaliz(null)
-    const [lat, lon] = secim.tur === 'kare' ? secim.merkez : merkezi(secim.noktalar)
+    const [lat, lon] = merkezi(secim.noktalar)
     havaGetir(lat, lon).then((h) => no === istek.current && setHava(h)).catch((e) => no === istek.current && setHavaHata(e.message))
     try {
       const sinir = secim.noktalar.map(([x, y]) => `${x.toFixed(5)},${y.toFixed(5)}`).join(';')
@@ -467,34 +562,33 @@ export default function CiftciPanel() {
 
   return (
     <div className="ciftci ap">
-      <Harita gorunum={gorunum} haritaRef={haritaRef} secim={secim} setSecim={setSecim} mod={mod} boyut={boyut} />
+      <Harita gorunum={gorunum} haritaRef={haritaRef} secim={secim} onTikla={haritaTikla} sinirlar={mod === 'dokun'}
+        onSinirHata={() => setBilgi('Tarla sınırları yüklenemedi. Haritayı biraz kaydırıp tekrar dene.')} />
       <a className="geri" href="#giris">← Çıkış</a>
 
       <div className="ciftci-panel">
         <span className="ap-ust">{ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}</span>
         <h2>Tarlanı seç</h2>
 
-        <form className="ap-ara" onSubmit={aramaYap}>
-          <input value={ara} onChange={(e) => setAra(e.target.value)} placeholder="Köy, ilçe ya da il ara" enterKeyHint="search" />
-          <button type="submit">Ara</button>
-        </form>
+        <YerSecici onSec={yereGit} setBilgi={setBilgi} />
         <button className="ap-ikinci-dugme" onClick={konumum}>◎ Konumuma git</button>
         {bilgi && <p className="ap-bilgi">{bilgi}</p>}
 
         <div className="ap-segment">
-          <button className={mod === 'kare' ? 'on' : ''} onClick={() => { setMod('kare'); setSecim(null) }}>Dokun, seç</button>
-          <button className={mod === 'cizim' ? 'on' : ''} onClick={() => { setMod('cizim'); setSecim(null) }}>Sınırını çiz</button>
+          <button className={mod === 'dokun' ? 'on' : ''} onClick={() => modSec('dokun')}>Tarlana dokun</button>
+          <button className={mod === 'cizim' ? 'on' : ''} onClick={() => modSec('cizim')}>Sınırını çiz</button>
         </div>
 
-        {mod === 'kare' ? (
-          <>
-            <p className="ap-ikincil">Haritada tarlanın ortasına dokun.</p>
-            <div className="ap-segment kucuk">
-              {BOYUTLAR.map((b) => (
-                <button key={b.m} className={boyut === b.m ? 'on' : ''} onClick={() => setBoyut(b.m)}>{b.ad} · {b.m} m</button>
-              ))}
+        {mod === 'dokun' ? (
+          secim ? (
+            <div className="ap-tarla">
+              <b>{(secim.m2 / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} dönüm</b>
+              <span>Seçilen tarla. Sınır uydudan çıkarıldı, yaklaşıktır; tapu sınırı değildir.</span>
+              {secim.uyari && <p className="ap-hata">{secim.uyari}</p>}
             </div>
-          </>
+          ) : (
+            <p className="ap-ikincil">Köyünü seç ya da haritada yaklaş. Sınırlar görününce tarlana dokun.</p>
+          )
         ) : (
           <p className="ap-ikincil">
             Tarlanın köşelerine sırayla dokun ({secim?.noktalar.length || 0} köşe).
