@@ -5,7 +5,7 @@
 
 import { coz } from '../tarla-site/src/telegramKodu.js'
 import { havaGetir, riskleriHesapla, SEVIYE_ADI, yagisTuru } from '../tarla-site/src/risk.js'
-import { URUNLER, varsayilanProfil } from '../tarla-site/src/urunler.js'
+import { URUNLER, PASIF, varsayilanProfil } from '../tarla-site/src/urunler.js'
 
 // kod yoksa "konum=enlem,boylam" de kabul edilir (çiftçi Telegram'dan konum paylaştıysa); profil varsayılan olur
 function tarlaOf(q) {
@@ -111,13 +111,23 @@ function tahminDisi(s, gunler) {
   return null
 }
 
+// Hasat / biçim mevsimi: ürünün dönemine (ve zeytinde aya) göre. Mevsim dışındaysa hava ne olursa olsun "hasat zamanı değil".
+// Pencereler Türkiye için genel değerlerdir; bölgeye ve çeşide göre birkaç hafta kayabilir.
+const HASAT = {
+  elma: { uygun: (d) => d === 'meyve', ne: 'hasat', zaman: 'genelde Ağustos–Ekim, meyve olgunlaşınca' },
+  kiraz: { uygun: (d) => d === 'meyve', ne: 'hasat', zaman: 'genelde Haziran–Temmuz' },
+  zeytin: { uygun: (d, ay) => ay >= 10 || ay <= 1, ne: 'hasat', zaman: 'genelde Ekim–Ocak' },
+  yonca: { uygun: (d) => d === 'buyume', ne: 'biçim', zaman: 'genelde Mayıs–Ekim arası, her 30–40 günde bir' },
+  pancar: { uygun: (d) => d === 'hasat', ne: 'hasat', zaman: 'genelde Ekim–Kasım' },
+}
+
 const gunBasligi = (g) => (g.fark >= -1 && g.fark <= 1 ? `${buyukHarf(g.ad)} (${g.gunAdi})` : g.gunAdi)
 
 const EK_KONULAR = [
   ['yardim', /neler sor|ne sorabil|yardım|yardim|nasıl kullan|nasil kullan|komut|neler yapabil/],
   ['ilac', /ilaç|ilac|püskürt|puskurt|zirai mücadele/],
   ['gubre', /gübre|gubre/],
-  ['bicim', /biç|bicim|biçme|hasat|toplayay|toplama|balya|ot kes/],
+  ['bicim', /biç|bicim|biçme|hasat|hasad|toplayay|toplama|balya|ot kes/],
   ['don', /(^|\s)don(\s|$|[?.,!])|don var|don ol|dondur|ayaz|kırağı|kiragi|buz tut/],
   ['hastalik', /hastal|mantar|leke|kurt|böcek|bocek|zararlı|zararli|çürü|curu/],
   ['su_miktari', /ne kadar su|kaç ton|kac ton|su ihtiyac|buharlaş|buharlas|kaç litre|kac litre/],
@@ -192,7 +202,7 @@ const EK = {
   },
 
   // İlaçlama penceresi: gündüz, rüzgâr ≤ 15 km/s, 8–27 °C, o saatte yağış yok ve sonraki 6 saatte < 0,5 mm
-  ilac: (hava, gunler, s) => {
+  ilac: (hava, gunler, s, profil) => {
     const g = gunSec(s, gunler)
     const h = hava.saatler
     const son = Math.min(h.length, hava.simdi + 72)
@@ -210,6 +220,8 @@ const EK = {
       else bloklar.push({ bas: i, bit: i })
     }
     const iyi = bloklar.filter((b) => b.bit - b.bas >= 1)
+    const donemNotu = profil.donem === 'bos' ? '🌱 Tarlan şu an boş: ilaçlanacak bitki yok, aşağıdaki saatler sadece hava açısından uygun.'
+      : PASIF.has(profil.donem) ? `🌳 ${URUNLER[profil.urun].ad} ${URUNLER[profil.urun].donemler[profil.donem].ad.toLocaleLowerCase('tr-TR')} döneminde: bu dönemde sadece kış ilaçlaması yapılır, gerekip gerekmediğini mühendisine sor.` : ''
     const nedenler = ['Kural: gündüz, rüzgâr en fazla 15 km/s (ilaç sürüklenmesin), sıcaklık 8–27 °C, o saatte ve sonraki 6 saatte yağmur yok (ilaç yıkanmasın)']
     if (!iyi.length) {
       const aralik = h.slice(hava.simdi, son).filter((x) => gunduz(x) && (!g || x.t.slice(0, 10) === g.tarih))
@@ -220,7 +232,7 @@ const EK = {
         [aralik.filter((x) => x.sicaklik > 27).length, 'hava çok sıcak'],
       ].sort((a, b) => b[0] - a[0])[0]
       const ozet = `${g ? gunBasligi(g) : 'Önümüzdeki 3 günde'} ilaçlamaya uygun 2 saatlik bir aralık yok; en büyük engel: ${engel[1]}.`
-      return { yazi: [ozet, '👉 Yeni tahmin gelince tekrar sor, yeniden bakarım.'], ses: ozet, nedenler }
+      return { yazi: [donemNotu, ozet, '👉 Yeni tahmin gelince tekrar sor, yeniden bakarım.'], ses: ozet, nedenler }
     }
     const en = iyi[0]
     const parca = h.slice(en.bas, en.bit + 1)
@@ -229,7 +241,7 @@ const EK = {
     const detay = `Rüzgâr ${r1(Math.min(...parca.map((x) => x.ruzgar)))}–${r1(Math.max(...parca.map((x) => x.ruzgar)))} km/s, sıcaklık ${C(Math.min(...parca.map((x) => x.sicaklik)))} ile ${C(Math.max(...parca.map((x) => x.sicaklik)))} arası, sonraki 6 saatte yağmur yok.`
     const diger = iyi.slice(1, 3).map((b) => `${gunAd(b.bas)} ${saat(h[b.bas].t)}–${bitis(h[b.bit].t)}`)
     return {
-      yazi: [ozet, detay, diger.length ? `Diğer uygun aralıklar: ${diger.join(', ')}.` : '', '⚠ İlacın etiketindeki koşullara ve mühendisinin önerisine uy.'],
+      yazi: [donemNotu, ozet, detay, diger.length ? `Diğer uygun aralıklar: ${diger.join(', ')}.` : '', '⚠ İlacın etiketindeki koşullara ve mühendisinin önerisine uy.'],
       ses: `İlaç için en uygun zaman ${gunAd(en.bas)} saat ${+h[en.bas].t.slice(11, 13)} ile ${+h[en.bit].t.slice(11, 13) + 1} arası. Rüzgâr hafif, saatte en fazla ${Math.round(Math.max(...parca.map((x) => x.ruzgar)))} kilometre; sonraki 6 saatte yağmur yok.`,
       nedenler,
     }
@@ -237,6 +249,13 @@ const EK = {
 
   // Biçim/hasat: art arda kuru günler (yonca için 3, diğerleri için 2)
   bicim: (hava, gunler, s, profil) => {
+    const urun = URUNLER[profil.urun], donem = urun.donemler[profil.donem]
+    const takvim = HASAT[profil.urun]
+    const ay = new Date(hava.saatler[hava.simdi].t.slice(0, 10) + 'T12:00:00').getMonth() + 1
+    if (takvim && !takvim.uygun(profil.donem, ay)) {
+      const ozet = `${urun.ad} şu an ${donem.ad.toLocaleLowerCase('tr-TR')} döneminde; ${takvim.ne} zamanı değil. ${buyukHarf(takvim.ne)} ${takvim.zaman}.`
+      return { yazi: [ozet], ses: ozet, nedenler: [`Ürünün dönemi: ${donem.ad} (tarihe göre ya da profilinde seçtiğin)`, `${buyukHarf(takvim.ne)} mevsimi: ${takvim.zaman}`] }
+    }
     const n = profil.urun === 'yonca' ? 3 : 2
     const gelecek = gunler.filter((x) => x.fark >= 0)
     const kuru = (x) => x.yagis < 1 && x.olasilik < 50
@@ -250,7 +269,7 @@ const EK = {
       return { yazi: [ozet], ses: ozet, nedenler }
     }
     const ozet = `${isi} için uygun: ${gelecek[bas].ad} başlarsan ${n} gün kuru hava var.`
-    return { yazi: [ozet, `👉 ${buyukHarf(gelecek[bas].ad)} sabah çiy kalkınca başla.`], ses: ozet, nedenler }
+    return { yazi: [ozet, `👉 ${buyukHarf(gelecek[bas].ad)} çiy kalktıktan sonra başla.`], ses: ozet, nedenler }
   },
 
   gubre: (hava, gunler) => {
@@ -305,13 +324,20 @@ const EK = {
   },
 
   // Su ihtiyacı: referans buharlaşma (ET0) eksi beklenen yağış, 3 gün. 1 mm = dönüm başına 1 ton su
-  su_miktari: (hava, gunler) => {
+  su_miktari: (hava, gunler, s, profil) => {
     const uc = gunler.filter((x) => x.fark >= 0 && x.fark <= 2)
     const et = toplam(uc, (x) => x.et0), yag = toplam(uc, (x) => x.yagis)
     const acik = Math.max(0, et - yag)
-    const ozet = `Önümüzdeki 3 günde toprak ve bitkiden yaklaşık ${mm(et)} su buharlaşacak, ${mm(yag)} yağmur bekleniyor. Açık ${mm(acik)}, yani dönüm başına yaklaşık ${r1(acik)} ton su.`
+    const hesap = `3 günde toprak ve bitkiden yaklaşık ${mm(et)} su buharlaşacak, ${mm(yag)} yağmur bekleniyor; fark ${mm(acik)} (dönüm başına ~${r1(acik)} ton).`
+    // Sulama kararı "Sulayayım mı?" sorusuyla aynı kuraldan gelir (dönem, toprak nemi, yağmur)
+    const sulama = riskleriHesapla(hava, profil, null).liste.find((r) => r.id === 'sulama')
+    const gerekli = sulama.seviye === 'yuksek' || sulama.seviye === 'orta'
+    const ozet = PASIF.has(profil.donem)
+      ? `${URUNLER[profil.urun].donemler[profil.donem].ad} döneminde bitki neredeyse su kullanmaz; sulamaya gerek yok. ${hesap}`
+      : gerekli ? `Sulama gerekli: önümüzdeki 3 gün için dönüm başına yaklaşık ${r1(acik)} ton su ver. ${hesap}`
+        : `Şu an sulamaya gerek yok. ${hesap}`
     return {
-      yazi: [ozet, acik < 1 ? '👉 Şimdilik ek suya gerek görünmüyor.' : '👉 Bu açığı sulamayla kapat; bitkinin dönemine göre biraz artıp azalabilir.'],
+      yazi: [ozet, `💧 Sulama kararı: ${sulama.ozet}`],
       ses: ozet, nedenler: ['ET0 (referans buharlaşma) Open-Meteo\'dan; gerçek bitki tüketimi ürüne ve döneme göre bunun %50–110\'u kadar', '1 mm su = dönüm başına 1 ton (1000 litre)'],
     }
   },

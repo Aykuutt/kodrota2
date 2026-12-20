@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import Scene from './Scene.jsx'
+import VerimoLogo from './VerimoLogo.jsx'
 
 // Basit çizgi ikonlar (24x24)
 const ikon = {
@@ -23,12 +24,12 @@ const Ikon = ({ ad }) => (
 const OZELLIK = [
   {
     ad: 'kar', sinif: 'k-don', baslik: 'Don gelmeden haber verir.',
-    metin: 'Gece sıcaklığını, bulutu ve rüzgârı saat saat izler. Tarlanın alçak köşesinde soğuk hava birikecekse akşamdan uyarır, ne yapman gerektiğini söyler.',
+    metin: 'Gece sıcaklığını, bulutu ve rüzgârı saat saat hesaba katar, ürününün o dönemdeki dayanım derecesiyle karşılaştırır. Tarlan çukurdaysa soğuk havanın birikeceğini de hesaba katar ve ne yapman gerektiğini söyler.',
     not: 'Örnek: “03:00’te −1.8 °C, gökyüzü açık. Alçak köşeyi ört.”',
   },
   {
     ad: 'yaprak', sinif: 'k-hastalik', baslik: 'Hastalığı başlamadan sezer.',
-    metin: 'Yaprak uzun süre ıslak kalıp sıcaklık da uygunsa mantar riski yükselir. Ajan bu ikisini birlikte izler ve hangi bölgeye bakman gerektiğini gösterir.',
+    metin: 'Yaprak uzun süre ıslak kalıp sıcaklık da uygunsa mantar riski yükselir. Verimo bu ikisini birlikte hesaplar; uydudan tarlanın zayıf kalan tarafını da gösterir.',
   },
   {
     ad: 'damla', sinif: 'k-sulama', baslik: 'Ne zaman sulayacağını bilir.',
@@ -40,7 +41,7 @@ const OZELLIK = [
   },
   {
     ad: 'mikrofon', sinif: 'k-ses', baslik: 'Sesli konuşur.',
-    metin: 'Telegram’dan sesli mesaj at, sesli cevap al. Uygulama indirmek, ekran okumak gerekmez.',
+    metin: 'Telegram’dan sesli mesaj at, sesli cevap al: don, ilaçlama saati, biçim ve hasat günü, gübre zamanı, yağmurun saati, dönüm başına su ihtiyacı. Uygulama indirmek gerekmez.',
   },
   {
     ad: 'soru', sinif: 'k-neden', baslik: 'Kararının nedenini söyler.',
@@ -71,11 +72,12 @@ export default function Tanitim() {
     <div className="tanitim">
       <header className="ust-menu">
         <div className="ic">
-          <a className="logo" href="#"><span className="logo-isaret" />Verimo</a>
+          <a className="logo" href="#"><VerimoLogo />Verimo</a>
           <nav>
             <a href="#ozellikler">Neye yarar</a>
             <a href="#nasil">Nasıl çalışır</a>
             <a href="#kimler">Kimler için</a>
+            <a href="#kurumlar">Kurumlar için</a>
             <a href="#demo">Demo</a>
           </nav>
           <a className="dugme kucuk" href="#giris">Giriş yap</a>
@@ -105,7 +107,7 @@ export default function Tanitim() {
 
       {/* Bir bakışta */}
       <section className="rakamlar belir">
-        <div><b>3 risk</b><span>tek asistanda: don, hastalık, sulama</span></div>
+        <div><b>4 risk</b><span>tek asistanda: don, hastalık, yağmur, sulama</span></div>
         <div><b>10 m</b><span>uydu çözünürlüğü, tarlanın her köşesi</span></div>
         <div><b>0</b><span>ek sensör ya da cihaz gerekmez</span></div>
         <div><b>Türkçe</b><span>sesli sor, sesli cevap al</span></div>
@@ -113,7 +115,7 @@ export default function Tanitim() {
 
       {/* Neye yarar */}
       <section id="ozellikler" className="bolum">
-        <h2 className="belir">Her sabah tarlanı senin yerine kontrol eder.</h2>
+        <h2 className="belir">Her sorduğunda tarlanı baştan kontrol eder.</h2>
         <p className="bolum-giris belir">Hava tahmini, uydu görüntüsü ve basit tarım kuralları bir araya gelir. Sonuç: sana ne zaman, nerede, ne yapman gerektiğini söyleyen bir asistan.</p>
         <div className="bento">
           {OZELLIK.map((o, i) => (
@@ -138,13 +140,13 @@ export default function Tanitim() {
           </li>
           <li className="belir">
             <span>2</span>
-            <h3>Ajan izlemeye başlar</h3>
-            <p>Saatlik hava tahmini (Open-Meteo) ve birkaç günde bir gelen uydu görüntüsü (Sentinel-2) kurallardan geçer.</p>
+            <h3>Verimo hesaplar</h3>
+            <p>Her soruda o anki saatlik hava tahmini (Open-Meteo) ve tarlanın son uydu görüntüsü (Sentinel-2) açık kurallardan geçer.</p>
           </li>
           <li className="belir">
             <span>3</span>
-            <h3>Sana haber verir</h3>
-            <p>Risk varsa uyarır. Sen de istediğin an sesli sorarsın: “Bu gece don var mı?”</p>
+            <h3>Cevap nedeniyle gelir</h3>
+            <p>İstediğin an sorarsın: “Bu gece don var mı?” Kooperatifine bağlıysan riskli günde mühendisin de Telegram’dan uyarı gönderir.</p>
           </li>
         </ol>
       </section>
@@ -156,12 +158,15 @@ export default function Tanitim() {
             <p className="ust-yazi">Telegram’da</p>
             <h2>Sor. Cevabı nedeniyle gelsin.</h2>
             <p className="bolum-giris">
-              Kara kutu yok. Ajan hangi veriye bakıp hangi sonuca vardığını tek tek söyler. Yanılırsa nerede yanıldığı da görünür.
+              Kara kutu yok. Verimo hangi veriye bakıp hangi sonuca vardığını tek tek söyler. Yanılırsa nerede yanıldığı da görünür.
             </p>
+            <ul className="sorular">
+              {['“Ne zaman ilaç atayım?”', '“Yoncayı ne zaman biçeyim?”', '“Gübre atayım mı?”', '“Ne kadar su lazım?”', '“Cuma yağmur yağacak mı?”', '“Dün gece kaç derece oldu?”'].map((x) => <li key={x}>{x}</li>)}
+            </ul>
           </div>
           <div className="chat belir">
             <div className="chat-ust">
-              <span className="avatar">🌱</span>
+              <VerimoLogo boyut={36} />
               <div><b>Verimo</b><small>bot · çevrimiçi</small></div>
             </div>
             <div className="msg ben">
@@ -197,8 +202,27 @@ export default function Tanitim() {
         </div>
       </section>
 
+      {/* Kurumlar için */}
+      <section id="kurumlar" className="bolum gri">
+        <h2 className="belir">Kooperatif ve firmalar için kurum paneli.</h2>
+        <p className="bolum-giris belir">Çiftçi davet koduyla bağlanır ve neyin paylaşılacağını görüp onaylar. Kurum, bütün tarlaları tek ekranda gerçek veriyle izler.</p>
+        <div className="neden belir">
+          {[
+            ['Harita ve risk listesi', 'Bağlı tarlalar haritada risk rengiyle; en riskliden başlayan liste, her tarlada riskin nedeni, NDVI değişimi, tarla defteri.'],
+            ['Toplu Telegram uyarısı', 'Riskli tarlaları seç, mühendis notunu ekle, tek tuşla gönder. Her çiftçiye kendi tarlasının riski ve önerisi gider.'],
+            ['Haftalık rapor', 'Önce ilgilenilecek tarlalar, haftanın havası, görülen riskler, gönderilen uyarılar. PDF ve Excel olarak indir.'],
+            ['Mühendis ekibi ve SKA 12', 'Mühendisleri ekip koduyla ekle, çiftçileri paylaştır. Su tasarrufu ve sorumlu ilaç kullanımına katkıyı gerçek kayıtlardan raporla.'],
+          ].map(([b, m]) => (
+            <div key={b}>
+              <span className="tik">✓</span>
+              <div><h3>{b}</h3><p>{m}</p></div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Neden */}
-      <section className="bolum gri">
+      <section className="bolum">
         <h2 className="belir">Neden Verimo?</h2>
         <div className="neden belir">
           {[
@@ -225,6 +249,12 @@ export default function Tanitim() {
             <p>Haritadan tarlanı seç. Uydudan bitki sağlığını ve canlı hava verisiyle don, hastalık, yağmur, sulama risklerini gör.</p>
             <span className="baglanti">Çiftçi girişi ›</span>
           </a>
+          <a className="demo-kart d-kurum belir" href="#kurum">
+            <p className="ust-yazi">Kurum paneli</p>
+            <h3>Bütün çiftçilerin tek ekranda.</h3>
+            <p>Davet koduyla bağlanan tarlalar haritada risk rengiyle. Toplu Telegram uyarısı, haftalık rapor ve mühendis ekibi.</p>
+            <span className="baglanti">Kurum paneline git ›</span>
+          </a>
           <a className="demo-kart d-hikaye belir" href="#hikaye">
             <p className="ust-yazi">3D hikâye</p>
             <h3>Uzaydan tarlaya in.</h3>
@@ -250,11 +280,12 @@ export default function Tanitim() {
       </section>
 
       <footer className="alt">
+        <a className="logo" href="#"><VerimoLogo boyut={26} />Verimo</a>
         <p>
           Hava verisi: Open-Meteo (CC BY 4.0). Uydu: Contains modified Copernicus Sentinel data 2026. Yükseklik: Copernicus DEM GLO-30.
           3D modeller: Quaternius ve Kenney (CC0).
         </p>
-        <p>Bu site bir ön denemedir; örnek senaryolardaki değerler temsilidir. © 2026 Verimo ekibi</p>
+        <p>Çiftçi paneli, kurum paneli ve Telegram botu gerçek veriyle çalışır; bu sayfadaki örnek sohbet, 3D maket ve hikâye temsilidir. © 2026 Verimo ekibi</p>
       </footer>
     </div>
   )

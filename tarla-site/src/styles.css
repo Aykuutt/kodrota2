@@ -115,14 +115,12 @@ main { position: relative; z-index: 1; }
 }
 .chat-ust b { display: block; font-size: 0.95rem; }
 .chat-ust small { margin: 0; font-size: 0.75rem; color: #6ab3f3; opacity: 1; }
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: #2f6e3a;
+.verimo-logo { flex: none; display: block; border-radius: 50%; }
+.hikaye-logo {
+  position: fixed; top: 18px; left: 22px; z-index: 2;
+  border-radius: 50%; box-shadow: 0 0 0 1px #ffffff52, 0 3px 14px #0003;
 }
+.panel-marka { display: flex; align-items: center; gap: 8px; }
 .msg {
   max-width: 82%;
   padding: 9px 12px 18px;
@@ -294,12 +292,7 @@ html:has(body[data-sayfa='tanitim']) { scroll-behavior: smooth; scroll-padding-t
   gap: 28px;
 }
 .logo { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 1.05rem; }
-.logo-isaret {
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, #34c759, #1f8f4e 60%, #0b5d33);
-}
+.alt .logo { width: fit-content; max-width: 100%; margin: 0 auto 14px; color: #1d1d1f; }
 .ust-menu nav { display: flex; gap: 26px; margin-left: auto; font-size: 0.82rem; color: #424245; }
 .ust-menu nav a:hover { color: #1d1d1f; }
 
@@ -1300,6 +1293,7 @@ body[data-sayfa='kurum'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .kp-hafta span { min-width: 104px; text-align: center; font-weight: 600; font-size: 0.92rem; }
 .kp-hafta button { font: inherit; font-size: 1.4rem; line-height: 1; width: 44px; height: 44px; border: 0; background: none; color: var(--ap-mavi); cursor: pointer; }
 .kp-hafta button:disabled { opacity: 0.3; cursor: default; }
+.kp-rapor-marka { display: none; }
 .kp-rapor-bas h2 { margin: 0; font-size: 1.7rem; letter-spacing: -0.02em; }
 .kp-rapor-bas p { margin: 4px 0 0; color: var(--ap-ikincil); }
 .kp-rapor-ozet { margin: 14px 0 0; font-size: 1.02rem; line-height: 1.55; }
@@ -1322,6 +1316,7 @@ body[data-sayfa='kurum'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
   .raporda .kp-tablo th, .raporda .kp-tablo td { padding: 8px 6px; font-size: 0.8rem; }
 }
 @media print {
+  .kp-rapor-marka { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-weight: 600; }
   @page { size: A4; margin: 14mm; }
   html:has(body[data-sayfa='kurum']), body[data-sayfa='kurum'] { background: #fff; }
   .kp-kabuk, .kp-duzen, .kp-yan { display: block !important; height: auto !important; overflow: visible !important; padding: 0 !important; background: #fff !important; }
@@ -1338,3 +1333,11 @@ body[data-sayfa='kurum'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
   .kp-rapor .kp-sayilar div { padding: 8px 6px; }
   .kp-rapor .kp-kaynak { break-before: avoid; }
 }
+
+/* Tanıtım: kurum paneli demo kartı ve Telegram örnek soruları (mevcut tarzda) */
+.demo-kart.d-kurum { grid-column: 1 / -1; min-height: 260px; background: linear-gradient(160deg, #0b1630, #16324f); color: #cbd5e1; }
+.demo-kart.d-kurum h3 { color: #fff; }
+.demo-kart.d-kurum .ust-yazi { color: #86efac; }
+.demo-kart.d-kurum .baglanti { color: #86efac !important; }
+.tanitim .sorular { list-style: none; margin: 22px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.tanitim .sorular li { padding: 7px 12px; border-radius: 980px; background: rgba(255, 255, 255, 0.08); color: #d1fae5; font-size: 0.88rem; }
