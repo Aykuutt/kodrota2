@@ -13,6 +13,7 @@ import {
   alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum, tarlaSil,
 } from './hesap.js'
 import { kodla } from './telegramKodu.js'
+import { esitle } from './bulut.js'
 import QRCode from 'qrcode'
 
 // Telegram botunun kullanıcı adı (BotFather'da verilen). Değiştirmek için tarla-site/.env: VITE_TELEGRAM_BOT=...
@@ -891,6 +892,7 @@ export default function CiftciPanel() {
   // Kayıtlı tarla varsa harita ekranını atla, doğrudan çiftçinin kendi ekranını aç
   useEffect(() => {
     oturumAc()
+    esitle() // kuruma bağlıysa son hali sunucuya gitsin
     if (!tarla) return
     if (tarla.ornek) { ornekGoster(); return }
     const s = { tur: 'cizim', noktalar: tarla.noktalar }
