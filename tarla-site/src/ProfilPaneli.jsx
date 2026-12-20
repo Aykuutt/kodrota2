@@ -3,9 +3,9 @@ import { urunBilgisi, SULAMA, EKIPMAN } from './urunler.js'
 import { SEVIYE_ADI } from './risk.js'
 import {
   alanHesapla, donum, adresBul, bildirimOku, bildirimYaz, muhendisOku, muhendisYaz,
-  defterOku, defterYaz, DEFTER_TUR, DEFTER_SIMGE, gecmisOku, geriBildirimOku, hepsiniSil,
+  defterOku, defterYaz, DEFTER_TUR, DEFTER_SIMGE, gecmisOku, geriBildirimOku, aktifTarla, SAHIPSIZ,
 } from './hesap.js'
-import { bulutVar, baglantiOku, kurumBul, kurumaKatil, kurumdanAyril, KURUM_TURU } from './bulut.js'
+import { bulutVar, baglantiOku, kurumBul, kurumaKatil, kurumdanAyril, tumKayitlariSil, SILINEMEDI, KURUM_TURU } from './bulut.js'
 
 // Sağ üstteki profil düğmesinden açılan yan panel.
 // Alt sayfalar: Hesabım, Tarlam (parsel bilgileri), Bildirimler ve izinler, Mühendisim,
@@ -41,8 +41,33 @@ function Alan({ etiket, ...p }) {
 }
 
 // ---------- Alt sayfalar ----------
-function Hesabim({ hesap, setHesap, onSil }) {
+// Kurumun gördükleri: onay ekranı ve bağlantı sayfası aynı listeyi gösterir (bulut.js esitleHemen ile aynı kalmalı)
+const PAYLASILAN = [
+  "Adın, soyadın ve telefonun (Hesabım'da yazdıysan)",
+  'Tarlalarının adı, adresi, ada/parsel numarası, sınırı ve konumu (örnek tarla hariç)',
+  'Ürün, dönem, sulama ve don ekipmanı bilgisi',
+  'Tarla defterine yazdıkların (sulama, ilaç, gübre, hasat, notlar)',
+  'Uyarı geçmişin ve uydudan bitki sağlığı özeti',
+  "Telegram'ı bağlarsan sohbet numaran (sana uyarı gönderebilmek için)",
+]
+
+function Hesabim({ hesap, setHesap }) {
   const [h, setH] = useState(hesap)
+  const [siliniyor, setSiliniyor] = useState(false)
+  const kurum = baglantiOku()
+  const sil = async () => {
+    if (!confirm(kurum
+      ? `Bu cihazdaki hesap, tarla ve defter kayıtların ile ${kurum.ad} için sunucuda duran kopyası silinsin mi?`
+      : 'Bu cihazdaki hesap, tarla ve defter kayıtların silinsin mi?')) return
+    setSiliniyor(true)
+    try {
+      if (!(await tumKayitlariSil())) alert(SILINEMEDI)
+      window.location.hash = '#giris'
+    } catch (e) {
+      alert(e.message)
+      setSiliniyor(false)
+    }
+  }
   const degis = (x) => { const y = { ...h, ...x }; setH(y); setHesap(y) }
   return (
     <>
@@ -63,16 +88,18 @@ function Hesabim({ hesap, setHesap, onSil }) {
         <Anahtar etiket="Büyük yazı" alt="Ekrandaki yazıları büyütür." acik={h.yaziBuyuk} onDegis={(v) => degis({ yaziBuyuk: v })} />
         <Anahtar etiket="Sesli dinle düğmesi" alt="Ajanın söylediklerini sesli okur." acik={h.sesli} onDegis={(v) => degis({ sesli: v })} />
       </div>
-      <button className="pp-tehlike" onClick={() => { if (confirm('Bu cihazdaki hesap, tarla ve defter kayıtların silinsin mi?')) onSil() }}>Bu cihazdaki kayıtlarımı sil</button>
-      <p className="pp-not">Demo sürümünde bilgilerin sadece bu cihazda saklanır; hiçbir sunucuya gönderilmez.</p>
+      <button className="pp-tehlike" disabled={siliniyor} onClick={sil}>{siliniyor ? 'Siliniyor…' : kurum ? 'Bütün kayıtlarımı sil' : 'Bu cihazdaki kayıtlarımı sil'}</button>
+      <p className="pp-not">{kurum
+        ? `Bilgilerin bu cihazda durur; bir kopyası da bağlı olduğun ${kurum.ad} görsün diye sunucuda tutulur. Silince ikisi de silinir.`
+        : 'Bilgilerin bu cihazda saklanır. Bir kuruma bağlanmadıkça kayıtların sunucuda tutulmaz.'}</p>
     </>
   )
 }
 
-function Tarlam({ tarla, setTarla, profil, onProfil, onTarlaDegistir }) {
+function Tarlam({ tarla, onDuzelt, profil, onProfil, onTarlaDegistir }) {
   const [t, setT] = useState(tarla)
   const [bilgi, setBilgi] = useState('')
-  const degis = (x) => { const y = { ...t, ...x }; setT(y); setTarla(y) }
+  const degis = (x) => { setT((y) => ({ ...y, ...x })); onDuzelt(tarla.noktalar, x) } // sadece değişen bilgi yazılır
   const alan = t.alanM2 ?? alanHesapla(t.noktalar)
   const urun = urunBilgisi(profil)
 
@@ -201,12 +228,16 @@ function Kurumum() {
             <span><b>{b.ad}</b><small>{KURUM_TURU[b.tur] || 'Kurum'} · {new Date(b.tarih).toLocaleDateString('tr-TR')} tarihinden beri bağlı</small></span>
           </div>
         </div>
-        <p className="pp-not">Kurumun tarlalarının sınırını, ürün bilgisini, adını ve telefonunu görüyor; risklerini her gün hesaplayıp sana ulaşabiliyor. Tarla ekleyip sildikçe kurumun gördüğü de güncellenir. Örnek tarla paylaşılmaz.</p>
+        <div className="pp-riza">
+          <p>Kurumun şunları görüyor:</p>
+          <ul>{PAYLASILAN.map((x) => <li key={x}>{x}</li>)}</ul>
+          <p>Sen değiştirdikçe kurumun gördüğü de güncellenir.</p>
+        </div>
         {mesaj && <p className="pp-not pp-hata">{mesaj}</p>}
         {eminMi ? (
           <div className="pp-onay">
-            <p>Bağlantı kaldırılsın mı? Sunucudaki adın, telefonun ve tarlaların silinir; bu cihazdaki kayıtların kalır.</p>
-            <button className="pp-tehlike" disabled={calisiyor} onClick={() => yap(async () => { await kurumdanAyril(); setB(null); setEminMi(false) })}>
+            <p>Bağlantı kaldırılsın mı? Yukarıdaki bilgilerin hepsi sunucudan silinir; bu cihazdaki kayıtların kalır.</p>
+            <button className="pp-tehlike" disabled={calisiyor} onClick={() => yap(async () => { const silindi = await kurumdanAyril(); setB(null); setEminMi(false); if (!silindi) setMesaj('Bağlantı kaldırıldı. Ama sunucu oturumun kaybolduğu için kurumundaki kopya silinememiş olabilir; kurumuna haber ver.') })}>
               {calisiyor ? 'Siliniyor…' : 'Evet, kaldır ve sil'}
             </button>
             <button className="pp-ikincil-dugme" onClick={() => setEminMi(false)}>Vazgeç</button>
@@ -226,11 +257,7 @@ function Kurumum() {
           <b>{aday.ad}</b>
           <span>{KURUM_TURU[aday.tur] || 'Kurum'}</span>
           <p>Bağlanırsan bu kurum şunları görebilir:</p>
-          <ul>
-            <li>Adın, soyadın ve telefonun (Hesabım'da yazdıysan)</li>
-            <li>Tarlalarının sınırı ve konumu (örnek tarla hariç)</li>
-            <li>Ürün, dönem, sulama ve ekipman bilgisi</li>
-          </ul>
+          <ul>{PAYLASILAN.map((x) => <li key={x}>{x}</li>)}</ul>
           <p>Bu bilgiler sadece sana risk uyarısı ve tavsiye vermek için kullanılır. İstediğin an bağlantıyı kaldırabilirsin; kaldırınca sunucudan silinir.</p>
         </div>
         {mesaj && <p className="pp-not pp-hata">{mesaj}</p>}
@@ -347,7 +374,9 @@ function Defter({ onSonSulama }) {
 }
 
 function Gecmis() {
-  const gecmis = gecmisOku()
+  // Sadece açık olan tarlanın geçmişi (hangi tarlaya ait olduğu bilinmeyen eski kayıtlar da görünür)
+  const tarla = aktifTarla()
+  const gecmis = gecmisOku().filter((x) => !x.tarla || x.tarla === SAHIPSIZ || x.tarla === tarla?.bulutId)
   const oylar = geriBildirimOku()
   const evet = oylar.filter((o) => o.oy === 'evet').length
   const hayir = oylar.filter((o) => o.oy === 'hayir').length
@@ -360,6 +389,7 @@ function Gecmis() {
         <b>{evet + hayir ? `%${Math.round((evet / (evet + hayir)) * 100)}` : '—'}</b>
         <span>{evet + hayir ? `Verdiğin ${evet + hayir} cevabın ${evet} tanesinde bilgi işine yaradı.` : 'Uyarıların altındaki 👍 / 👎 ile cevap verdikçe ajanın ne kadar işe yaradığı burada görünecek.'}</span>
       </div>
+      {tarla && <h4 className="pp-ara-baslik">{tarla.ad || 'Tarlam'}</h4>}
       {gunler.length === 0 ? (
         <p className="pp-bos">Henüz geçmiş yok. Tarlana her baktığında o günün durumu buraya kaydedilir.</p>
       ) : (
@@ -381,7 +411,7 @@ function Yardim() {
     ['Verimo nasıl çalışır?', 'Tarlanın konumu için canlı hava tahminini (Open-Meteo), uydudan bitki sağlığını (Copernicus Sentinel-2) ve arazi yüksekliğini birleştirir. Ürününe ve dönemine göre don, hastalık, yağmur ve sulama risklerini hesaplar.'],
     ['Don riskini nasıl hesaplıyorsunuz?', 'MGM Zirai Don Uyarı Sistemi’ndeki yöntemle: tahmin edilen en düşük sıcaklığı, ürününün o dönemdeki kritik sıcaklığıyla karşılaştırırız. Açık ve rüzgârsız gecelerde ve çukur arazide bitki seviyesini daha soğuk hesaplarız. Riskler sekmesinde her adımı görebilirsin.'],
     ['“Ne kadar eminim” ne demek?', 'Tahminin ne kadar ileride olduğuna ve eşiğe ne kadar yakın olduğuna bakarız. Yarın için tahmin, 4 gün sonrası için tahminden daha güvenilirdir.'],
-    ['Bilgilerim nerede saklanıyor?', 'Demo sürümünde her şey sadece bu cihazda saklanır. Hesabım bölümünden tümünü silebilirsin.'],
+    ['Bilgilerim nerede saklanıyor?', 'Bu cihazda saklanır. Bir kuruma bağlanırsan o kurumun görebilmesi için bir kopyası sunucuda tutulur; neleri gördüğü Kurumum ve mühendisim sayfasında yazar. Hesabım bölümünden tümünü silebilirsin.'],
     ['Uyarı yanlış çıkarsa?', 'Uyarının altındaki 👎 düğmesine bas. Bu cevaplar uyarıların isabetini ölçmemizi ve iyileştirmemizi sağlar.'],
   ]
   return (
@@ -405,7 +435,7 @@ const SAYFALAR = {
   defter: 'Tarla defteri', gecmis: 'Uyarı geçmişi', yardim: 'Yardım',
 }
 
-export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil, onProfil, onTarlaDegistir, onTarlalarim, onSonSulama, onCikis, onKapat }) {
+export default function ProfilPaneli({ hesap, setHesap, tarla, onTarlaDuzelt, profil, onProfil, onTarlaDegistir, onTarlalarim, onSonSulama, onCikis, onKapat }) {
   const [sayfa, setSayfa] = useState(null)
   const urun = urunBilgisi(profil)
   const alan = tarla ? (tarla.alanM2 ?? alanHesapla(tarla.noktalar)) : 0
@@ -468,8 +498,8 @@ export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil,
         ) : (
           <>
             <h2 className="pp-baslik">{SAYFALAR[sayfa]}</h2>
-            {sayfa === 'hesap' && <Hesabim hesap={hesap} setHesap={setHesap} onSil={() => { hepsiniSil(); window.location.hash = '#giris' }} />}
-            {sayfa === 'tarla' && tarla && <Tarlam tarla={tarla} setTarla={setTarla} profil={profil} onProfil={onProfil} onTarlaDegistir={onTarlaDegistir} />}
+            {sayfa === 'hesap' && <Hesabim hesap={hesap} setHesap={setHesap} />}
+            {sayfa === 'tarla' && tarla && <Tarlam tarla={tarla} onDuzelt={onTarlaDuzelt} profil={profil} onProfil={onProfil} onTarlaDegistir={onTarlaDegistir} />}
             {sayfa === 'bildirim' && <Bildirimler />}
             {sayfa === 'muhendis' && <Muhendisim />}
             {sayfa === 'defter' && <Defter onSonSulama={onSonSulama} />}

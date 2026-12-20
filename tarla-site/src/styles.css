@@ -1252,3 +1252,36 @@ body[data-sayfa='kurum'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .kp-tablo th { font-weight: 600; color: var(--ap-ikincil); font-size: 0.78rem; }
 .kp-tablo tr:last-child td { border-bottom: 0; }
 .kp-tablo td.kirmizi { color: #c4261c; font-weight: 600; }
+
+/* Kurum paneli: tarla bilgileri kartı ve haritadaki özet */
+.kp-detay-bas { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.kp-detay .kp-detay-bas .kp-bas { min-width: 0; margin: 4px 0 10px; font-size: 1.4rem; overflow-wrap: anywhere; }
+.kp-bilgi dd { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.kp-bilgi dd small { display: block; font-weight: 400; font-size: 0.72rem; color: var(--ap-ikincil); }
+.kp-yol { display: block; box-sizing: border-box; }
+.kp-balon { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-family: var(--ap-font); font-size: 0.8rem; line-height: 1.35; color: var(--ap-yazi); }
+.kp-balon b { font-size: 0.92rem; }
+.kp-balon .kp-rozet { margin-top: 4px; }
+.kp-harita .leaflet-popup-content-wrapper { border-radius: 14px; }
+.kp-harita .leaflet-popup-content { margin: 10px 26px 10px 14px; }
+
+/* Kurum paneli telefonda: üstte harita, altta kayan panel */
+@media (max-width: 800px) {
+  .kp-kabuk { height: 100dvh; }
+  .kp-ust { padding: 10px 16px; }
+  .kp-duzen { grid-template-columns: minmax(0, 1fr); grid-template-rows: 38dvh minmax(0, 1fr); }
+  .kp-duzen.haritasiz { grid-template-rows: minmax(0, 1fr); }
+  .kp-duzen.haritasiz .kp-harita { display: none; }
+  .kp-duzen.haritasiz .kp-yan { grid-row: 1; }
+  .kp-harita { min-height: 0; }
+  .kp-yan { padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+  .detayda .kp-kurum, .detayda .kp-sekmeler { display: none; }
+  .kp-sekmeler button, .kp-metin, .kp-dugme.kucuk { min-height: 44px; }
+  .kp-dugme.kucuk { display: inline-flex; align-items: center; padding: 0 18px; }
+  .kp-secenekler button, .kp-filtre button:not(.kp-metin) { min-height: 40px; }
+  .kp-alan input, .kp-alan textarea, .kp-sec { font-size: 16px; } /* iPhone yazarken sayfayı büyütmesin */
+  .kp-sec { min-height: 40px; }
+  .kp-kart { padding: 22px 18px; }
+  .kp-orta { margin-top: 24px; width: calc(100% - 32px); }
+  .kp-tablo th, .kp-tablo td { padding: 8px; }
+}

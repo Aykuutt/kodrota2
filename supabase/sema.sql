@@ -61,6 +61,8 @@ alter table public.ciftciler add column if not exists defter jsonb;             
 alter table public.ciftciler add column if not exists uyari_gecmisi jsonb;            -- günlük risk geçmişi (son 120)
 alter table public.ciftciler add column if not exists telegram_token text unique;     -- Telegram'ı bağlamak için tek kullanımlık değil, cihaza özel
 alter table public.ciftciler add column if not exists telegram_chat bigint;           -- bot sohbet numarası
+alter table public.tarlalar add column if not exists ada text check (char_length(ada) <= 10);       -- tapudaki ada no (çiftçi yazdıysa)
+alter table public.tarlalar add column if not exists parsel text check (char_length(parsel) <= 10); -- tapudaki parsel no
 alter table public.tarlalar add column if not exists uydu jsonb;                      -- NDVI özeti, eğilim, arazi (çiftçinin son analizi)
 alter table public.baglantilar add column if not exists muhendis_id uuid references auth.users on delete set null;
 
