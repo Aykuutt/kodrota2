@@ -54,6 +54,7 @@ export default function UyduView({
   ekSekmeler = null,
   sekmeIstek = null,
   urun = null,
+  baslik = null,
 }) {
   const mountRef = useRef(null)
   const api = useRef({})
@@ -63,17 +64,17 @@ export default function UyduView({
   const [katman, setKatman] = useState('karisik')
   const [sekme, setSekme] = useState(ekSekmeler ? ekSekmeler[0].id : 'uydu')
   const maketGorunur = !!urun && sekme !== 'uydu'
+  const [panelKucuk, setPanelKucuk] = useState(false) // telefonda panel aşağı çekilince 3D görünüm büyür
+  const cek = useRef(null)
   const durum = useRef({ i: 0, katman: 'karisik', urun, maketGorunur })
   // Dışarıdan sekme değiştirme isteği (ör. Özet'teki risk kartına dokununca Riskler sekmesi)
   useEffect(() => { if (sekmeIstek) setSekme(sekmeIstek.id) }, [sekmeIstek])
 
   useEffect(() => {
     if (disVeri) {
-      if (!disVeri.tarihler.length) {
-        setHata('Son 6 ayda bu tarlanın üzerinde bulutsuz bir uydu geçişi bulunamadı.')
-        return
-      }
-      setI(disVeri.tarihler.length - 1)
+      // Uydu fotoğrafı gelmese de arazi ve tarla maketi gösterilir; Uydu sekmesi nedenini söyler.
+      if (!disVeri.tarihler.length) setHata('Bu tarlanın uydu fotoğrafları şu an alınamadı. Arazinin şekli, hava ve risk bilgileri yine geçerli.')
+      setI(Math.max(0, disVeri.tarihler.length - 1))
       setVeri(disVeri)
       return
     }
@@ -103,7 +104,7 @@ export default function UyduView({
     mount.appendChild(renderer.domElement)
 
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color('#0b1220')
+    scene.background = new THREE.Color(ekSekmeler ? '#f5f5f7' : '#0b1220') // çiftçi panelinde uygulamanın açık zemini
     const camera = new THREE.PerspectiveCamera(45, mount.clientWidth / mount.clientHeight, 0.5, 5000)
     scene.add(new THREE.HemisphereLight(0xdbeafe, 0x3f3a2e, 1.1))
     const sun = new THREE.DirectionalLight(0xffffff, 1.6)
@@ -117,11 +118,12 @@ export default function UyduView({
     // Sahneyi panelin kapatmadığı alana ortala (telefonda panel altta, ekranın %58'i)
     const kadraj = () => {
       const w = mount.clientWidth, h = mount.clientHeight
-      if (ekSekmeler && w <= 700) camera.setViewOffset(w, h, 0, h * 0.29, w, h)
+      if (ekSekmeler && w <= 700) camera.setViewOffset(w, h, 0, h * (durum.current.panelKucuk ? 0.1 : 0.29), w, h)
       else if (ekSekmeler) camera.setViewOffset(w, h, -190, 0, w, h) // bilgisayarda panel solda
       else camera.clearViewOffset()
     }
     kadraj()
+    api.current.kadraj = () => { kadraj(); camera.updateProjectionMatrix() }
 
     const onResize = () => {
       camera.aspect = mount.clientWidth / mount.clientHeight
@@ -179,7 +181,7 @@ export default function UyduView({
       const rgbTex = tarihler.map((t) => yukle(t.rgb))
       const ndviTex = tarihler.map((t) => yukle(t.ndvi))
 
-      const arazi = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: rgbTex[0] }))
+      const arazi = new THREE.Mesh(geo, new THREE.MeshLambertMaterial(rgbTex.length ? { map: rgbTex[0] } : { color: 0xa39470 }))
       arazi.rotation.x = -Math.PI / 2
       const ndviKatman = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
         map: ndviTex[0], transparent: true, opacity: 0.6, depthWrite: false,
@@ -240,14 +242,25 @@ export default function UyduView({
       controls.target.set(0, 0, 0)
       controls.minDistance = m * 0.2
       controls.maxDistance = m * 2.5
+      // Çiftçi panelinde kamera doğrudan çiftçinin tarlasına bakar (bütün arazi değil)
+      if (ekSekmeler) {
+        const xs = halka.map((p) => p[0]), zs = halka.map((p) => p[1])
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2
+        const f = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs), 1)
+        const d = Math.min(Math.max(f * 4, m * 0.25), m * 0.9)
+        controls.target.set(cx, yukseklikAt(cx, cz), cz)
+        camera.position.set(cx, controls.target.y + d * 0.62, cz + d * 0.78)
+        controls.minDistance = Math.min(f * 1.2, m * 0.2)
+      }
 
       api.current.setTarih = (k) => {
+        if (!rgbTex.length) return
         arazi.material.map = rgbTex[k]
         ndviKatman.material.map = ndviTex[k]
       }
       api.current.setKatman = (id) => {
         ndviKatman.material.opacity = NDVI_OPAK[id]
-        ndviKatman.visible = NDVI_OPAK[id] > 0
+        ndviKatman.visible = rgbTex.length > 0 && NDVI_OPAK[id] > 0
       }
       api.current.setTarih(durum.current.i)
       api.current.setKatman(durum.current.katman)
@@ -260,7 +273,7 @@ export default function UyduView({
         maket = maketKur(halka, () => { renderer.shadowMap.needsUpdate = true })
         const uzak = Math.max(1, 1.08 / camera.aspect)
         const kameralar = {
-          false: { yer: camera.position.clone(), hedef: new THREE.Vector3(), en: m * 0.2, cok: m * 2.5 },
+          false: { yer: camera.position.clone(), hedef: controls.target.clone(), en: m * 0.2, cok: m * 2.5 },
           true: { yer: new THREE.Vector3(37, 48, 63).multiplyScalar(uzak), hedef: new THREE.Vector3(0, -2, 0), en: 12, cok: 160 * uzak },
         }
         let simdi = false
@@ -316,6 +329,10 @@ export default function UyduView({
   }, [katman])
 
   useEffect(() => {
+    durum.current.panelKucuk = panelKucuk
+    api.current.kadraj?.()
+  }, [panelKucuk])
+  useEffect(() => {
     durum.current.maketGorunur = maketGorunur
     api.current.setMaket?.(maketGorunur)
   }, [maketGorunur])
@@ -333,19 +350,32 @@ export default function UyduView({
         ? <button className="geri" onClick={geri.onClick}>{geri.yazi}</button>
         : <a className="geri" href={geri.href}>{geri.yazi}</a>)}
 
-      <div className={`uydu-panel${ekSekmeler ? ' sekmeli' : ''}`}>
+      <div className={`uydu-panel${ekSekmeler ? ' sekmeli' : ''}${panelKucuk ? ' kucuk' : ''}`}>
+        {ekSekmeler && (
+          <button className="cekmece-tutamac" aria-label={panelKucuk ? 'Paneli aç' : '3D görünümü büyüt'}
+            onPointerDown={(e) => { cek.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId) }}
+            onPointerUp={(e) => {
+              if (cek.current == null) return
+              const dy = e.clientY - cek.current
+              cek.current = null
+              setPanelKucuk(Math.abs(dy) < 20 ? !panelKucuk : dy > 0) // aşağı çek: küçült, yukarı çek: aç, dokun: değiştir
+            }}
+            onPointerCancel={() => { cek.current = null }}>
+            <span />
+          </button>
+        )}
         <span className="ust">{ust}</span>
-        <h2>{veri ? veri.tarla.ad : hata ? 'Seçtiğin tarla' : 'Yükleniyor…'}</h2>
+        <h2>{baslik || (veri ? veri.tarla.ad : hata ? 'Seçtiğin tarla' : 'Yükleniyor…')}</h2>
         {ekSekmeler && (
           <div className="sekmeler">
             {ekSekmeler.map((s) => (
-              <button key={s.id} className={sekme === s.id ? 'on' : ''} onClick={() => setSekme(s.id)}>{s.ad}</button>
+              <button key={s.id} className={sekme === s.id ? 'on' : ''} onClick={() => { setSekme(s.id); setPanelKucuk(false) }}>{s.ad}</button>
             ))}
-            <button className={sekme === 'uydu' ? 'on' : ''} onClick={() => setSekme('uydu')}>Uydu</button>
+            <button className={sekme === 'uydu' ? 'on' : ''} onClick={() => { setSekme('uydu'); setPanelKucuk(false) }}>Uydu</button>
           </div>
         )}
         {ekSekmeler && sekme !== 'uydu' && ekSekmeler.find((s) => s.id === sekme)?.icerik}
-        {sekme === 'uydu' && hata && <p className="hata">{hata}</p>}
+        {sekme === 'uydu' && hata && <p className={ekSekmeler ? 'ap-bilgi-kutu' : 'hata'}>{hata}</p>}
         {sekme === 'uydu' && t && (
           <>
             <div className="katman">
