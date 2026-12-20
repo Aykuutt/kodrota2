@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { urunBilgisi, SULAMA, EKIPMAN } from './urunler.js'
 import { SEVIYE_ADI } from './risk.js'
 import {
-  alanHesapla, donum, adresBul, bildirimOku, bildirimYaz, muhendisOku, muhendisYaz,
+  alanHesapla, donum, adresBul, muhendisOku, muhendisYaz,
   defterOku, defterYaz, DEFTER_TUR, DEFTER_SIMGE, gecmisOku, geriBildirimOku, hepsiniSil,
 } from './hesap.js'
 import { bulutVar, baglantiOku, kurumBul, kurumaKatil, kurumdanAyril, KURUM_TURU } from './bulut.js'
 
 // Sağ üstteki profil düğmesinden açılan yan panel.
-// Alt sayfalar: Hesabım, Tarlam (parsel bilgileri), Bildirimler ve izinler, Mühendisim,
+// Alt sayfalar: Hesabım, Tarlam (parsel bilgileri), Kurumum ve mühendisim,
 // Tarla defteri, Uyarı geçmişi, Yardım. En altta Çıkış yap.
 
 const sayi = (v, b = 0) => v.toLocaleString('tr-TR', { maximumFractionDigits: b })
@@ -54,8 +54,7 @@ function Hesabim({ hesap, setHesap, onSil }) {
       <h4 className="pp-ara-baslik">Telegram</h4>
       <div className="pp-grup">
         <div className="pp-satir">
-          <span><b>Telegram botu</b><small>Uyarıları Telegram'dan sesli mesajla alacaksın.</small></span>
-          <em className="pp-etiket">Yakında</em>
+          <span><b>Telegram botu</b><small>Özet sekmesindeki "Telegram'a bağla" düğmesiyle bağlanırsın; sonra botla sesli konuşabilirsin.</small></span>
         </div>
       </div>
       <h4 className="pp-ara-baslik">Kolay kullanım</h4>
@@ -64,7 +63,7 @@ function Hesabim({ hesap, setHesap, onSil }) {
         <Anahtar etiket="Sesli dinle düğmesi" alt="Ajanın söylediklerini sesli okur." acik={h.sesli} onDegis={(v) => degis({ sesli: v })} />
       </div>
       <button className="pp-tehlike" onClick={() => { if (confirm('Bu cihazdaki hesap, tarla ve defter kayıtların silinsin mi?')) onSil() }}>Bu cihazdaki kayıtlarımı sil</button>
-      <p className="pp-not">Demo sürümünde bilgilerin sadece bu cihazda saklanır; hiçbir sunucuya gönderilmez.</p>
+      <p className="pp-not">Bilgilerin bu cihazda saklanır. Telegram'a bağlanırsan tarlanın konumu ve ürün bilgisi bota; bir kuruma bağlanırsan sadece o kuruma gider.</p>
     </>
   )
 }
@@ -122,57 +121,6 @@ function Tarlam({ tarla, setTarla, profil, onProfil, onTarlaDegistir }) {
         </button>
       </div>
       <button className="pp-ikincil-dugme" onClick={onTarlaDegistir}>Tarlayı haritada yeniden seç</button>
-    </>
-  )
-}
-
-function Bildirimler() {
-  const [b, setB] = useState(bildirimOku)
-  const degis = (x) => { const y = { ...b, ...x }; setB(y); bildirimYaz(y) }
-  const konumIzni = (v) => {
-    if (!v) return degis({ konum: false })
-    if (!navigator.geolocation) return degis({ konum: false })
-    navigator.geolocation.getCurrentPosition(() => degis({ konum: true }), () => degis({ konum: false }))
-  }
-  return (
-    <>
-      <p className="pp-not ust">Telegram botu hazır olunca uyarılar bu ayarlara göre gönderilecek.</p>
-      <h4 className="pp-ara-baslik">Nereden haber verelim?</h4>
-      <div className="pp-grup">
-        <Anahtar etiket="Telegram" alt="Yazılı ve sesli mesaj" acik={b.kanal.telegram} onDegis={(v) => degis({ kanal: { ...b.kanal, telegram: v } })} />
-        <Anahtar etiket="SMS" alt="İnternet yokken de ulaşır" acik={b.kanal.sms} onDegis={(v) => degis({ kanal: { ...b.kanal, sms: v } })} />
-        <Anahtar etiket="Sesli arama" alt="Sadece don gecelerinde" acik={b.kanal.arama} onDegis={(v) => degis({ kanal: { ...b.kanal, arama: v } })} />
-      </div>
-      <h4 className="pp-ara-baslik">Hangi konularda?</h4>
-      <div className="pp-grup">
-        {[['don', 'Don'], ['hastalik', 'Hastalık'], ['yagmur', 'Yağmur'], ['sulama', 'Sulama']].map(([id, ad]) => (
-          <Anahtar key={id} etiket={ad} acik={b.riskler[id]} onDegis={(v) => degis({ riskler: { ...b.riskler, [id]: v } })} />
-        ))}
-      </div>
-      <h4 className="pp-ara-baslik">Ne zaman?</h4>
-      <div className="ap-segment">
-        <button className={b.esik === 'yuksek' ? 'on' : ''} onClick={() => degis({ esik: 'yuksek' })}>Sadece risk varsa</button>
-        <button className={b.esik === 'hepsi' ? 'on' : ''} onClick={() => degis({ esik: 'hepsi' })}>Her gün</button>
-      </div>
-      <div className="pp-grup">
-        <Anahtar etiket="Sabah özeti" alt="Her sabah 07:00'de tarlanın durumu" acik={b.sabahOzeti} onDegis={(v) => degis({ sabahOzeti: v })} />
-        <Anahtar etiket="Sessiz saatler" alt={b.sessiz.acik ? `${b.sessiz.bas} – ${b.sessiz.bit}` : 'Kapalı'} acik={b.sessiz.acik} onDegis={(v) => degis({ sessiz: { ...b.sessiz, acik: v } })} />
-        {b.sessiz.acik && (
-          <>
-            <div className="pp-iki">
-              <Alan etiket="Başlangıç" type="time" value={b.sessiz.bas} onChange={(e) => degis({ sessiz: { ...b.sessiz, bas: e.target.value } })} />
-              <Alan etiket="Bitiş" type="time" value={b.sessiz.bit} onChange={(e) => degis({ sessiz: { ...b.sessiz, bit: e.target.value } })} />
-            </div>
-            <Anahtar etiket="Don uyarısı sessiz saatte de gelsin" alt="Don genelde gece gelir; önerilir." acik={b.sessiz.donIstisna} onDegis={(v) => degis({ sessiz: { ...b.sessiz, donIstisna: v } })} />
-          </>
-        )}
-      </div>
-      <h4 className="pp-ara-baslik">İzinler</h4>
-      <div className="pp-grup">
-        <Anahtar etiket="Konum" alt="Tarlanı bulmak için kullanılır." acik={b.konum} onDegis={konumIzni} />
-        <Anahtar etiket="Tarla verimi mühendisimle paylaş" alt="Bağlı ziraat mühendisin riskleri görebilir." acik={b.muhendisPaylas} onDegis={(v) => degis({ muhendisPaylas: v })} />
-        <Anahtar etiket="Kişisel verilerin işlenmesine onay (KVKK)" alt="Tarla konumu ve iletişim bilgisi sadece uyarı göndermek için kullanılır." acik={b.kvkk} onDegis={(v) => degis({ kvkk: v })} />
-      </div>
     </>
   )
 }
@@ -381,7 +329,7 @@ function Yardim() {
     ['Verimo nasıl çalışır?', 'Tarlanın konumu için canlı hava tahminini (Open-Meteo), uydudan bitki sağlığını (Copernicus Sentinel-2) ve arazi yüksekliğini birleştirir. Ürününe ve dönemine göre don, hastalık, yağmur ve sulama risklerini hesaplar.'],
     ['Don riskini nasıl hesaplıyorsunuz?', 'MGM Zirai Don Uyarı Sistemi’ndeki yöntemle: tahmin edilen en düşük sıcaklığı, ürününün o dönemdeki kritik sıcaklığıyla karşılaştırırız. Açık ve rüzgârsız gecelerde ve çukur arazide bitki seviyesini daha soğuk hesaplarız. Riskler sekmesinde her adımı görebilirsin.'],
     ['“Ne kadar eminim” ne demek?', 'Tahminin ne kadar ileride olduğuna ve eşiğe ne kadar yakın olduğuna bakarız. Yarın için tahmin, 4 gün sonrası için tahminden daha güvenilirdir.'],
-    ['Bilgilerim nerede saklanıyor?', 'Demo sürümünde her şey sadece bu cihazda saklanır. Hesabım bölümünden tümünü silebilirsin.'],
+    ['Bilgilerim nerede saklanıyor?', 'Bilgilerin bu cihazda saklanır. Telegram’a bağlanırsan tarlanın konumu ve ürün bilgisi bota gider; bir kuruma davet koduyla bağlanırsan adın, telefonun ve tarlaların sadece o kurumla paylaşılır. Hesabım bölümünden bu cihazdaki kayıtların tümünü silebilirsin.'],
     ['Uyarı yanlış çıkarsa?', 'Uyarının altındaki 👎 düğmesine bas. Bu cevaplar uyarıların isabetini ölçmemizi ve iyileştirmemizi sağlar.'],
   ]
   return (
@@ -401,7 +349,7 @@ function Yardim() {
 
 // ---------- Ana panel ----------
 const SAYFALAR = {
-  hesap: 'Hesabım', tarla: 'Tarlam', bildirim: 'Bildirimler ve izinler', muhendis: 'Kurumum ve mühendisim',
+  hesap: 'Hesabım', tarla: 'Tarlam', muhendis: 'Kurumum ve mühendisim',
   defter: 'Tarla defteri', gecmis: 'Uyarı geçmişi', yardim: 'Yardım',
 }
 
@@ -411,8 +359,6 @@ export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil,
   const alan = tarla ? (tarla.alanM2 ?? alanHesapla(tarla.noktalar)) : 0
   const m = muhendisOku()
   const defterSay = defterOku().length
-  const b = bildirimOku()
-  const acikKanal = [b.kanal.telegram && 'Telegram', b.kanal.sms && 'SMS', b.kanal.arama && 'Arama'].filter(Boolean).join(', ') || 'Kapalı'
 
   useEffect(() => {
     const tus = (e) => e.key === 'Escape' && (sayfa ? setSayfa(null) : onKapat())
@@ -423,7 +369,6 @@ export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil,
   const satirlar = [
     ['hesap', '👤', 'Hesabım', hesap.telefon || 'Ad, telefon, kolay kullanım'],
     ['tarla', '🌾', 'Tarlam', tarla ? `${tarla.ad || 'Tarlam'} · ${sayi(donum(alan), 1)} dönüm · ${urun.ad}` : 'Tarla seçilmedi'],
-    ['bildirim', '🔔', 'Bildirimler ve izinler', acikKanal],
     ['muhendis', '👨‍🌾', 'Kurumum ve mühendisim', baglantiOku()?.ad || (m ? m.ad || 'Bağlı' : 'Bağlı değil')],
     ['defter', '📒', 'Tarla defteri', defterSay ? `${defterSay} kayıt` : 'Sulama, ilaç, gübre, hasat'],
     ['gecmis', '📜', 'Uyarı geçmişi', 'Geçmiş uyarılar ve isabet'],
@@ -470,7 +415,6 @@ export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil,
             <h2 className="pp-baslik">{SAYFALAR[sayfa]}</h2>
             {sayfa === 'hesap' && <Hesabim hesap={hesap} setHesap={setHesap} onSil={() => { hepsiniSil(); window.location.hash = '#giris' }} />}
             {sayfa === 'tarla' && tarla && <Tarlam tarla={tarla} setTarla={setTarla} profil={profil} onProfil={onProfil} onTarlaDegistir={onTarlaDegistir} />}
-            {sayfa === 'bildirim' && <Bildirimler />}
             {sayfa === 'muhendis' && <Muhendisim />}
             {sayfa === 'defter' && <Defter onSonSulama={onSonSulama} />}
             {sayfa === 'gecmis' && <Gecmis />}
