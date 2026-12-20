@@ -5,6 +5,11 @@ import UyduView from './UyduView.jsx'
 import { havaGetir, riskleriHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI, GUVEN_ADI } from './risk.js'
 import { URUNLER, SULAMA, EKIPMAN, onerilenDonem, varsayilanProfil, profilOku, profilYaz } from './urunler.js'
 import { tarlaAnalizi } from './tarlaAnalizi.js'
+import ProfilPaneli, { basHarfler } from './ProfilPaneli.jsx'
+import {
+  hesapOku, hesapYaz, varsayilanHesap, oturumAc, oturumKapat, aktifTarla, aktifTarlaYaz, tarlalariOku,
+  alanHesapla, gecmiseEkle,
+} from './hesap.js'
 
 // Çiftçi paneli: 1) haritadan tarlayı seç  2) tarla profili (ürün, dönem, sulama, ekipman)
 // 3) uydu + hava verisi canlı çekilir  4) özet, 4 günlük don takvimi, riskler ve 3D tarla
@@ -256,7 +261,7 @@ function RiskAciklama({ risk, oyla = true }) {
   )
 }
 
-function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, onRisk }) {
+function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onRisk }) {
   const [neden, setNeden] = useState(false)
   if (havaHata) return <p className="ap-hata">{havaHata}</p>
   if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
@@ -290,7 +295,7 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, onRisk }) {
         <p className="ap-ajan-metin">{oncelikli.ozet}</p>
         {oncelikli.oneri && <p className="ap-ajan-oneri"><b>Ne yapmalı:</b> {oncelikli.oneri}</p>}
         <div className="ap-ajan-alt">
-          <Seslendir metin={sesMetni} />
+          {sesli && <Seslendir metin={sesMetni} />}
           <button className="ap-neden-dugme" onClick={() => setNeden(!neden)}>{neden ? 'Gizle' : 'Neden?'}</button>
         </div>
         {neden && <div className="ap-ajan-neden"><RiskAciklama risk={oncelikli} /></div>}
@@ -378,7 +383,13 @@ function RiskPaneli({ hava, havaHata, profil, analiz, acik }) {
 
 // ---------- Ana bileşen ----------
 export default function CiftciPanel() {
-  const ad = sessionStorage.getItem('ciftciAdi') || ''
+  const [hesap, setHesapS] = useState(() => hesapOku() || { ...varsayilanHesap(), ad: sessionStorage.getItem('ciftciAdi') || '' })
+  const setHesap = (h) => { setHesapS(h); hesapYaz(h) }
+  const ad = hesap.ad || ''
+  const [tarla, setTarlaS] = useState(aktifTarla)
+  const setTarla = (t) => { setTarlaS(t); aktifTarlaYaz(t) }
+  const [ppAcik, setPpAcik] = useState(false)
+  const [kayitNotu, setKayitNotu] = useState(false)
   const gorunum = useRef(TURKIYE)
   const haritaRef = useRef(null)
   const [durum, setDurum] = useState('harita') // harita | yukleniyor | sonuc
@@ -434,13 +445,13 @@ export default function CiftciPanel() {
   }
 
   // Veriyi hemen çekmeye başla; çiftçi profili doldururken uydu verisi hazırlanır.
-  const veriCek = async () => {
+  const veriCek = async (sec = secim) => {
     const no = ++istek.current
     setHata(null); setHava(null); setHavaHata(null); setSahne(null); setAnaliz(null)
-    const [lat, lon] = secim.tur === 'kare' ? secim.merkez : merkezi(secim.noktalar)
+    const [lat, lon] = sec.tur === 'kare' ? sec.merkez : merkezi(sec.noktalar)
     havaGetir(lat, lon).then((h) => no === istek.current && setHava(h)).catch((e) => no === istek.current && setHavaHata(e.message))
     try {
-      const sinir = secim.noktalar.map(([x, y]) => `${x.toFixed(5)},${y.toFixed(5)}`).join(';')
+      const sinir = sec.noktalar.map(([x, y]) => `${x.toFixed(5)},${y.toFixed(5)}`).join(';')
       const res = await fetch(`/api/tarla?sinir=${encodeURIComponent(sinir)}`)
       const j = await res.json().catch(() => ({ hata: 'Sunucudan yanıt alınamadı.' }))
       if (!res.ok || j.hata) throw new Error(j.hata || 'Uydu verisi alınamadı.')
@@ -465,6 +476,7 @@ export default function CiftciPanel() {
       havaGetir(merkez[1], merkez[0]).then((h) => no === istek.current && setHava(h)).catch((e) => no === istek.current && setHavaHata(e.message))
       setSahne(j)
       tarlaAnalizi(j, j.temel).then((a) => no === istek.current && setAnaliz(a)).catch(() => {})
+      if (!tarla?.ornek) tarlaKaydet({ ornek: true, ad: 'Örnek tarla', tur: 'cizim', noktalar: nokta, merkez: [merkez[1], merkez[0]] })
       setDurum('sonuc')
     } catch {
       setHata('Örnek tarla yüklenemedi.')
@@ -479,12 +491,62 @@ export default function CiftciPanel() {
     setProfilAcik(true)
   }
 
+  // Seçilen tarlayı kaydet: bir dahaki girişte çiftçi doğrudan kendi ekranına gelir
+  function tarlaKaydet(t) {
+    const eski = tarlalariOku().length ? aktifTarla() : null
+    const yeni = { ...t, alanM2: Math.round(alanHesapla(t.noktalar)), eklenme: new Date().toISOString() }
+    // Aynı tarlaysa elle girilen parsel bilgileri korunur
+    const ayni = eski && JSON.stringify(eski.noktalar) === JSON.stringify(t.noktalar)
+    setTarla(ayni ? { ...eski, ...yeni, ad: eski.ad || yeni.ad } : yeni)
+    if (!hesapOku()) hesapYaz(hesap)
+    setKayitNotu(true)
+  }
+
+  const secimiKaydet = () => {
+    const merkez = secim.tur === 'kare' ? secim.merkez : merkezi(secim.noktalar)
+    tarlaKaydet({ ad: 'Tarlam', tur: secim.tur, noktalar: secim.noktalar, merkez })
+  }
+
   const profilKaydet = (p) => {
     setProfil(p)
     profilYaz(p)
     setProfilAcik(false)
-    if (ilkProfil) { setIlkProfil(false); setDurum('yukleniyor') }
+    if (ilkProfil) { setIlkProfil(false); secimiKaydet(); setDurum('yukleniyor') }
   }
+
+  // Kayıtlı tarla varsa harita ekranını atla, doğrudan çiftçinin kendi ekranını aç
+  useEffect(() => {
+    oturumAc()
+    if (!tarla) return
+    if (tarla.ornek) { ornekGoster(); return }
+    const s = { tur: 'cizim', noktalar: tarla.noktalar }
+    setSecim(s)
+    if (tarla.merkez) gorunum.current = { merkez: tarla.merkez, zum: 16 }
+    setSure(0)
+    veriCek(s)
+    setDurum('yukleniyor')
+  }, [])
+
+  // Her gün her riskin durumunu uyarı geçmişine yaz
+  useEffect(() => {
+    if (durum !== 'sonuc' || !hava) return
+    try { gecmiseEkle(riskleriHesapla(hava, profil, analiz).liste) } catch {}
+  }, [durum, hava, profil, analiz])
+
+  useEffect(() => {
+    if (!kayitNotu) return
+    const id = setTimeout(() => setKayitNotu(false), 5000)
+    return () => clearTimeout(id)
+  }, [kayitNotu])
+
+  const sonSulama = (t) => {
+    if (profil.sonSulama && profil.sonSulama >= t) return
+    const p = { ...profil, sonSulama: t }
+    setProfil(p)
+    profilYaz(p)
+  }
+
+  const cikis = () => { oturumKapat(); window.location.hash = '#giris' }
 
   useEffect(() => {
     if (durum === 'yukleniyor' && sahne) setDurum('sonuc')
@@ -501,30 +563,49 @@ export default function CiftciPanel() {
       profil={profil}
       ilk={ilkProfil}
       onKaydet={profilKaydet}
-      onKapat={() => { setProfilAcik(false); if (ilkProfil) { setIlkProfil(false); setDurum('yukleniyor') } }}
+      onKapat={() => { setProfilAcik(false); if (ilkProfil) { setIlkProfil(false); secimiKaydet(); setDurum('yukleniyor') } }}
     />
   )
 
   if (durum === 'sonuc' && sahne) {
     const ortak = { hava, havaHata, profil, analiz }
     return (
-      <div className="ap">
+      <div className={`ap${hesap.yaziBuyuk ? ' buyuk-yazi' : ''}`}>
+        <button className="pp-ac" onClick={() => setPpAcik(true)} aria-label="Profil">
+          <span className="pp-avatar mini">{basHarfler(hesap)}</span>
+          <span className="pp-ac-yazi">Profil</span>
+        </button>
+        {kayitNotu && <div className="ap-toast">✓ Tarlan kaydedildi. Bir dahaki girişte doğrudan buraya geleceksin.</div>}
         <UyduView
           key={sahne.anahtar}
           disVeri={sahne}
           temel={sahne.temel}
-          ust={sahne.ornek ? 'Örnek tarla · Burdur ovası' : ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
-          geri={{ onClick: () => setDurum('harita'), yazi: '← Başka tarla' }}
+          ust={sahne.ornek ? `${ad ? `Merhaba ${ad} · ` : ''}Örnek tarla` : ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
+          geri={null}
           sekmeIstek={sekmeIstek}
           ekSekmeler={[
             {
               id: 'ozet', ad: 'Özet',
-              icerik: <OzetPaneli {...ortak} ad={ad} onProfil={() => setProfilAcik(true)} onRisk={(id) => { setRiskAcik(id); setSekmeIstek({ id: 'riskler', n: Date.now() }) }} />,
+              icerik: <OzetPaneli {...ortak} ad={ad} sesli={hesap.sesli !== false} onProfil={() => setProfilAcik(true)} onRisk={(id) => { setRiskAcik(id); setSekmeIstek({ id: 'riskler', n: Date.now() }) }} />,
             },
             { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli key={riskAcik} {...ortak} acik={riskAcik} /> },
           ]}
         />
         {profilSayfasi}
+        {ppAcik && (
+          <ProfilPaneli
+            hesap={hesap}
+            setHesap={setHesap}
+            tarla={tarla}
+            setTarla={setTarla}
+            profil={profil}
+            onProfil={() => setProfilAcik(true)}
+            onTarlaDegistir={() => { setPpAcik(false); setSecim(null); setDurum('harita') }}
+            onSonSulama={sonSulama}
+            onCikis={cikis}
+            onKapat={() => setPpAcik(false)}
+          />
+        )}
       </div>
     )
   }
@@ -532,7 +613,9 @@ export default function CiftciPanel() {
   return (
     <div className="ciftci ap">
       <Harita gorunum={gorunum} haritaRef={haritaRef} secim={secim} setSecim={setSecim} mod={mod} boyut={boyut} />
-      <a className="geri" href="#giris">← Çıkış</a>
+      {sahne
+        ? <button className="geri" onClick={() => setDurum('sonuc')}>‹ Tarlama dön</button>
+        : <a className="geri" href="#giris" onClick={() => oturumKapat()}>← Çıkış</a>}
 
       <div className="ciftci-panel">
         <span className="ap-ust">{ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}</span>
@@ -584,7 +667,7 @@ export default function CiftciPanel() {
                 <h3>Bir sorun oldu</h3>
                 <p className="ap-hata">{hata}</p>
                 <div className="ap-yan">
-                  <button className="ap-dugme" onClick={() => { setSure(0); veriCek() }}>Tekrar dene</button>
+                  <button className="ap-dugme" onClick={() => { setSure(0); veriCek(secim) }}>Tekrar dene</button>
                   <button className="ap-metin" onClick={() => setDurum('harita')}>Geri dön</button>
                   <button className="ap-metin" onClick={ornekGoster}>Örnek tarlayla dene</button>
                 </div>

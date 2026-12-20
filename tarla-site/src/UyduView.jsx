@@ -269,9 +269,9 @@ export default function UyduView({
   return (
     <div className="uydu">
       <div ref={mountRef} className="uydu-canvas" />
-      {geri.onClick
+      {geri && (geri.onClick
         ? <button className="geri" onClick={geri.onClick}>{geri.yazi}</button>
-        : <a className="geri" href={geri.href}>{geri.yazi}</a>}
+        : <a className="geri" href={geri.href}>{geri.yazi}</a>)}
 
       <div className={`uydu-panel${ekSekmeler ? ' sekmeli' : ''}`}>
         <span className="ust">{ust}</span>
