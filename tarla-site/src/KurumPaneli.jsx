@@ -5,6 +5,7 @@ import { istemci, bulutVar, KURUM_TURU } from './bulut.js'
 import { havaGetir, riskleriHesapla, SEVIYE_ADI, HAVA_KAYNAK } from './risk.js'
 import { URUNLER, SULAMA, EKIPMAN, urunBilgisi, onerilenDonem } from './urunler.js'
 import { donum, alanHesapla, adresBul, DEFTER_TUR, DEFTER_SIMGE } from './hesap.js'
+import { hafta, haftaHesapla, haftaHavasi, uyariSonrasi, csvYap } from './haftalikRapor.js'
 
 // Kurum paneli (#kurum): kooperatif / ziraat odası / firma, davet koduyla bağlanan çiftçilerin
 // gerçek tarlalarını görür. Veri Supabase'den gelir (satır bazlı yetki: sadece kendi çiftçileri);
@@ -229,17 +230,6 @@ function enSoguk(r) {
   return `${r1(en.en.sicaklik)} °C ${en.etiketUzun || ''}`.trim()
 }
 
-// Uyarıdan sonra çiftçi tarla defterine bir işlem yazdıysa "önlem aldı" sayılır
-const ONLEM = new Set(['sulama', 'ilac', 'gubre', 'not'])
-function onlemAlanlar(bildirim, tarlalar) {
-  const gun = bildirim.tarih.slice(0, 10)
-  const ciftciler = new Map()
-  for (const t of tarlalar) if (bildirim.tarlalar.includes(t.id)) ciftciler.set(t.ciftci_id, t.ciftciler)
-  let say = 0
-  for (const c of ciftciler.values()) if ((c?.defter || []).some((d) => d.tarih >= gun && ONLEM.has(d.tur))) say++
-  return { ciftci: ciftciler.size, onlem: say }
-}
-
 // ---------- SKA 12 (sorumlu üretim) katkısı ----------
 // Sadece çiftçinin kendi kayıtlarından: günlük risk geçmişi (uyari_gecmisi) ve tarla defteri.
 // Sulama kuralı "yağmur bekleniyor, sulamayı ertele" dediği her yağmur dönemi (art arda günler tek sayılır)
@@ -366,18 +356,23 @@ function Panel({ sb, kurum, rol, uid, eposta, cikis }) {
       riskli: l.filter((t) => riskli(riskler[t.id]?.oncelikli?.seviye)).length,
       don: l.filter((t) => riskli(riskler[t.id]?.liste?.[0]?.seviye)).length,
       hesaplanan: l.filter((t) => riskler[t.id]).length,
+      hatali: l.filter((t) => riskler[t.id]?.hata).length,
     }
   }, [tarlalar, riskler, baglantilar])
 
   const s = secili && tarlalar?.find((t) => t.id === secili)
   // Çiftçinin kaydında adres yoksa tarlanın konumundan bul (sadece bu ekranda; çiftçinin kaydına yazılmaz)
-  const adresEksik = s && !s.il && !s.ilce && !s.adresDurum ? s : null
+  // Raporda bölge adı için eksik adresler sırayla, saniyede en çok bir istekle bulunur (Nominatim kuralı)
+  const adressiz = (t) => !t.il && !t.ilce && !t.adresDurum
+  const adresEksik = s ? (adressiz(s) ? s : null)
+    : sekme === 'rapor' && !tarlalar?.some((t) => t.adresDurum === 'araniyor') ? tarlalar?.find(adressiz) : null
   useEffect(() => {
     if (!adresEksik) return
     const { id, merkez } = adresEksik
     const yaz = (x) => setTarlalar((l) => l.map((t) => (t.id === id ? { ...t, ...x } : t)))
     yaz({ adresDurum: 'araniyor' })
-    adresBul(...merkez).then((a) => yaz({ ...a, adresDurum: a.il || a.ilce ? 'konumdan' : 'yok' })).catch(() => yaz({ adresDurum: 'yok' }))
+    new Promise((r) => setTimeout(r, s ? 0 : 1100)).then(() => adresBul(...merkez))
+      .then((a) => yaz({ ...a, adresDurum: a.il || a.ilce ? 'konumdan' : 'yok' })).catch(() => yaz({ adresDurum: 'yok' }))
   }, [adresEksik?.id])
   // Tarla ya da sayfa değişince panel baştan görünsün (telefonda önemli: liste aşağı kaydırılmış olur)
   const yanRef = useRef(null)
@@ -386,11 +381,13 @@ function Panel({ sb, kurum, rol, uid, eposta, cikis }) {
 
   let yan
   if (s) {
-    yan = <TarlaDetay sb={sb} t={s} r={riskler[s.id]} tekTarla={tarlalar.filter((x) => x.ciftci_id === s.ciftci_id).length === 1} ekip={ekip} muhendis={muhendisi[s.ciftci_id]} yonetici={yonetici} onAtandi={yukle} onGeri={() => setSecili(null)} />
+    yan = <TarlaDetay sb={sb} t={s} r={riskler[s.id]} tekTarla={tarlalar.filter((x) => x.ciftci_id === s.ciftci_id).length === 1} ekip={ekip} muhendis={muhendisi[s.ciftci_id]} yonetici={yonetici} onAtandi={yukle} geriYazi={sekme === 'rapor' ? '‹ Rapora dön' : '‹ Tüm tarlalar'} onGeri={() => setSecili(null)} />
   } else if (uyariAcik) {
     yan = <TopluUyari sb={sb} adaylar={riskliTarlalar} riskler={riskler} onKapat={() => setUyariAcik(false)} onGonderildi={yukle} />
   } else if (sekme === 'rapor') {
-    yan = <Rapor tarlalar={tarlalar || []} riskler={riskler} bildirimler={bildirimler} ozet={ozet} />
+    yan = tarlalar
+      ? <Rapor kurum={kurum} tarlalar={tarlalar} riskler={riskler} bildirimler={bildirimler} baglantilar={baglantilar} ekip={ekip} muhendisi={muhendisi} ozet={ozet} onSec={setSecili} />
+      : <p className="kp-ikincil">Yükleniyor…</p>
   } else if (sekme === 'ekip') {
     yan = <Ekip kurum={kurum} ekip={ekip} baglantilar={baglantilar} yonetici={yonetici} uid={uid} />
   } else {
@@ -434,7 +431,7 @@ function Panel({ sb, kurum, rol, uid, eposta, cikis }) {
 
   return (
     <Kabuk ust={<><span className="kp-ikincil kp-eposta">{eposta} · {yonetici ? 'Yönetici' : 'Mühendis'}</span>{cikis}</>}>
-      <div className={`kp-duzen${s ? ' detayda' : ''}${!s && (uyariAcik || sekme !== 'tarlalar') ? ' haritasiz' : ''}`}>
+      <div className={`kp-duzen${s ? ' detayda' : ''}${!s && (uyariAcik || sekme !== 'tarlalar') ? ' haritasiz' : ''}${!s && sekme === 'rapor' ? ' raporda' : ''}`}>
         <aside className="kp-yan" ref={yanRef}>
           <div className="kp-kurum">
             <h1>{kurum.ad}</h1>
@@ -549,7 +546,7 @@ function TopluUyari({ sb, adaylar, riskler, onKapat, onGonderildi }) {
 }
 
 // ---------- Tarla detayı ----------
-function TarlaDetay({ sb, t, r, tekTarla, ekip, muhendis, yonetici, onAtandi, onGeri }) {
+function TarlaDetay({ sb, t, r, tekTarla, ekip, muhendis, yonetici, onAtandi, geriYazi, onGeri }) {
   const c = t.ciftciler
   const p = r?.profil || gecerliProfil(t.profil)
   const [atamaHata, setAtamaHata] = useState(null)
@@ -565,7 +562,7 @@ function TarlaDetay({ sb, t, r, tekTarla, ekip, muhendis, yonetici, onAtandi, on
 
   return (
     <div className="kp-detay">
-      <button className="kp-metin kp-geri" onClick={onGeri}>‹ Tüm tarlalar</button>
+      <button className="kp-metin kp-geri" onClick={onGeri}>{geriYazi}</button>
       <div className="kp-detay-bas">
         <h2 className="kp-bas">{t.ad || 'Tarla'}</h2>
         <Rozet r={r} />
@@ -683,95 +680,219 @@ function Ndvi({ uydu }) {
   )
 }
 
-// ---------- Rapor ----------
-function Rapor({ tarlalar, riskler, bildirimler, ozet }) {
-  const urunler = useMemo(() => {
+// ---------- Haftalık rapor ----------
+// Hesaplar haftalikRapor.js'te. Yazdırınca (PDF) sadece bu bölüm çıkar, bkz. styles.css @media print.
+const RISK_TUR = { don: 'Don', hastalik: 'Hastalık', yagmur: 'Yağmur', sulama: 'Sulama' }
+const bolgeAdi = (t) => [t.ilce, t.il].filter(Boolean).join(', ') || 'Yeri bilinmiyor'
+const adlar = (l) => l.slice(0, 6).map((x) => ciftciAdi(x.c)).join(', ') + (l.length > 6 ? ` ve ${l.length - 6} kişi daha` : '')
+
+function dosyaIndir(ad, metin) {
+  const u = URL.createObjectURL(new Blob([metin], { type: 'text/csv;charset=utf-8' }))
+  const a = Object.assign(document.createElement('a'), { href: u, download: ad })
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(u), 1000)
+}
+
+function Rapor({ kurum, tarlalar, riskler, bildirimler, baglantilar, ekip, muhendisi, ozet, onSec }) {
+  const [geri, setGeri] = useState(0)
+  const h = useMemo(() => hafta(geri), [geri])
+  const v = useMemo(() => haftaHesapla({ tarlalar, riskler, bildirimler, baglantilar, h }), [tarlalar, riskler, bildirimler, baglantilar, h])
+  const hazir = ozet.hesaplanan >= ozet.tarla
+  const adresAraniyor = tarlalar.some((t) => !t.il && !t.ilce && t.adresDurum !== 'yok')
+
+  // O haftanın gerçek havası (adresler tamamlanınca, bölge adlarıyla bir kez)
+  const [hava, setHava] = useState(null) // null: yükleniyor | [] | { hata }
+  useEffect(() => {
+    if (adresAraniyor) return
+    let iptal = false
+    setHava(null)
+    haftaHavasi(tarlalar, h, bolgeAdi).then((x) => !iptal && setHava(x)).catch(() => !iptal && setHava({ hata: true }))
+    return () => { iptal = true }
+  }, [h, adresAraniyor, tarlalar.length])
+
+  const dagilim = useMemo(() => {
     const m = new Map()
     for (const t of tarlalar) {
       const p = gecerliProfil(t.profil)
       const ad = p ? urunBilgisi(p).ad : 'Girilmemiş'
-      const x = m.get(ad) || { ad, donum: 0, tarla: 0 }
+      const x = m.get(ad) || { ad, donum: 0, tarla: 0, riskli: 0 }
       x.donum += tarlaDonum(t); x.tarla++
-      m.set(ad, x)
-    }
-    return [...m.values()].sort((a, b) => b.donum - a.donum)
-  }, [tarlalar])
-  const bolgeler = useMemo(() => {
-    const m = new Map()
-    for (const t of tarlalar) {
-      const ad = [t.ilce, t.il].filter(Boolean).join(', ') || 'Konumu yazılmamış'
-      const x = m.get(ad) || { ad, tarla: 0, donum: 0, riskli: 0 }
-      x.tarla++; x.donum += tarlaDonum(t)
       if (riskli(riskler[t.id]?.oncelikli?.seviye)) x.riskli++
       m.set(ad, x)
     }
-    return [...m.values()].sort((a, b) => b.riskli - a.riskli || b.tarla - a.tarla)
+    return [...m.values()].sort((a, b) => b.donum - a.donum)
   }, [tarlalar, riskler])
-  const uyarilar = useMemo(() => bildirimler.map((b) => ({ ...b, ...onlemAlanlar(b, tarlalar) })), [bildirimler, tarlalar])
-  const ulasan = bildirimler.reduce((a, b) => a + b.ulasan, 0)
-  const uyarilan = uyarilar.reduce((a, b) => a + b.ciftci, 0)
-  const onlem = uyarilar.reduce((a, b) => a + b.onlem, 0)
-  const enCok = Math.max(1, ...urunler.map((u) => u.donum))
   const ska = useMemo(() => ska12(tarlalar), [tarlalar])
+  const tumOnlem = useMemo(() => new Set(bildirimler.flatMap((b) => uyariSonrasi(b, tarlalar).yazanlar)).size, [bildirimler, tarlalar])
+
+  const tarlasiz = baglantilar.filter((b) => !tarlalar.some((t) => t.ciftci_id === b.ciftci_id)).length
+  const isSay = (tur) => v.isler.filter((x) => x.tur === tur).length
+  const muhendis = (t) => ekip.find((u) => u.kullanici_id === muhendisi[t.ciftci_id])?.eposta
+  const dosyaAdi = `haftalik-rapor-${h.bas}`
+
+  const yazdir = () => {
+    const eski = document.title
+    document.title = `${kurum.ad} - ${dosyaAdi}` // PDF'in dosya adı
+    window.addEventListener('afterprint', () => { document.title = eski }, { once: true })
+    window.print()
+  }
+  const excel = () => {
+    const seviye = (t, id) => { const x = riskler[t.id]?.liste?.find((r) => r.id === id); return x ? x.seviyeAdi || SEVIYE_ADI[x.seviye] : '' }
+    const bas = ['Çiftçi', 'Telefon', 'Telegram', 'Mühendis', 'Tarla', 'İl', 'İlçe', 'Mahalle', 'Ada', 'Parsel', 'Alan (m²)', 'Alan (dönüm)', 'Ürün', 'Dönem',
+      'Don (4 gün)', 'Hastalık (4 gün)', 'Yağmur (4 gün)', 'Sulama (4 gün)', 'Bitki sağlığı (NDVI)', 'NDVI değişimi', 'Çiftçinin o hafta deftere yazdığı iş', 'Son güncelleme']
+    const satir = tarlalar.map((t) => {
+      const p = gecerliProfil(t.profil), u = p && urunBilgisi(p)
+      return [ciftciAdi(t.ciftciler), t.ciftciler?.telefon, t.ciftciler?.telegram_chat ? 'Bağlı' : 'Bağlı değil', muhendis(t), t.ad, t.il, t.ilce, t.mahalle, t.ada, t.parsel,
+        tarlaM2(t), tarlaDonum(t), u?.ad, u?.donemler[p.donem]?.ad, seviye(t, 'don'), seviye(t, 'hastalik'), seviye(t, 'yagmur'), seviye(t, 'sulama'),
+        t.uydu?.ndvi?.ort, t.uydu?.egilim?.degisim, v.isler.filter((x) => x.ciftci_id === t.ciftci_id).length, new Date(t.guncellendi).toLocaleDateString('tr-TR')]
+    })
+    dosyaIndir(`${dosyaAdi}.csv`, csvYap([bas, ...satir]))
+  }
+
+  if (!tarlalar.length) return <div className="kp-bos"><b>Rapor için henüz veri yok</b><p>Bir çiftçi davet koduyla bağlanıp tarlasını kaydedince haftalık rapor burada oluşur.</p></div>
 
   return (
     <div className="kp-rapor">
-      <div className="kp-sayilar">
-        <div><b>{ozet.ciftci}</b><span>bağlı çiftçi</span></div>
-        <div><b>{sayi(ozet.donum)}</b><span>dönüm takipte</span></div>
-        <div><b>{bildirimler.length}</b><span>gönderilen uyarı</span></div>
-        <div><b>{ulasan}</b><span>Telegram'dan ulaşan</span></div>
+      <div className="kp-rapor-arac">
+        <div className="kp-hafta">
+          <button aria-label="Önceki hafta" disabled={geri >= 4} onClick={() => setGeri(geri + 1)}>‹</button>
+          <span>{geri === 0 ? 'Bu hafta' : geri === 1 ? 'Geçen hafta' : `${geri} hafta önce`}</span>
+          <button aria-label="Sonraki hafta" disabled={geri === 0} onClick={() => setGeri(geri - 1)}>›</button>
+        </div>
+        <button className="kp-dugme" disabled={!hazir || !hava} onClick={yazdir}>{hazir && hava ? 'Yazdır / PDF' : 'Hazırlanıyor…'}</button>
+        <button className="kp-dugme ikincil" disabled={!hazir} onClick={excel}>Excel'e indir</button>
       </div>
-      {uyarilan > 0 && (
-        <p className="kp-uyari yesil">Uyarı alan {uyarilan} çiftçiden <b>{onlem}</b> tanesi sonrasında tarla defterine işlem yazdı (sulama, ilaçlama, gübre ya da not).</p>
+
+      <header className="kp-rapor-bas">
+        <h2>Haftalık tarla raporu</h2>
+        <p>{kurum.ad} · {h.ad}</p>
+      </header>
+
+      <p className="kp-rapor-ozet">
+        Takipte <b>{v.tarla} tarla</b> var ({sayi(ozet.donum, 1)} dönüm, {v.ciftci} çiftçi{v.yeniCiftci ? `, ${v.yeniCiftci} tanesi ${v.buHafta ? 'bu' : 'o'} hafta katıldı` : ''}).{' '}
+        {v.buHafta && (!hazir ? 'Riskler hesaplanıyor… ' : v.oncelik.length
+          ? <><b>{v.oncelik.length} tarla</b> bu günlerde ilgilenmeni bekliyor. </>
+          : 'Önümüzdeki 4 günde yüksek riskli tarla görünmüyor. ')}
+        {v.uyarilar.length ? `${v.uyarilar.length} toplu uyarı gönderildi. ` : ''}
+        {v.isler.length ? `${v.isYazan} çiftçi tarla defterine ${v.isler.length} iş yazdı.` : 'Tarla defterine yazılan iş yok.'}
+      </p>
+
+      {v.buHafta && (
+        <section>
+          <h3>Önce bunlarla ilgilen <span className="kp-ikincil">(önümüzdeki 4 gün)</span></h3>
+          {!hazir ? <p className="kp-ikincil">Hesaplanıyor… {ozet.hesaplanan}/{ozet.tarla}</p> : v.oncelik.length ? v.oncelik.map(({ t, riskler: rl, ndvi }) => (
+            <article key={t.id} className="kp-oncelik" style={{ '--renk': RENK[rl[0]?.seviye || 'orta'] }}>
+              <div className="kp-oncelik-ust">
+                <b>{t.ad || 'Tarla'} · {ciftciAdi(t.ciftciler)}</b>
+                <button className="kp-metin kp-yazdirma" onClick={() => onSec(t.id)}>Tarlayı aç</button>
+              </div>
+              <small>{[yerAdi(t), `${sayi(tarlaDonum(t), 1)} dönüm`, urunSatiri(riskler[t.id], t)].filter(Boolean).join(' · ')}</small>
+              {rl.map((x) => (
+                <p key={x.id}><b>{x.ad}: {x.seviyeAdi || SEVIYE_ADI[x.seviye]}.</b> {x.ozet}{x.oneri && <><br /><span className="kp-oneri">Yapılacak: {x.oneri}</span></>}</p>
+              ))}
+              {ndvi && <p><b>Bitki örtüsü azaldı.</b> NDVI {sayi(t.uydu.egilim.gun)} günde {sayi(t.uydu.egilim.once, 2)} değerinden {sayi(t.uydu.egilim.simdi, 2)} değerine indi. Hasat yapıldıysa ya da yaprak döküldüyse normaldir; değilse tarlaya bakılmalı.</p>}
+              <small>Ulaşım: {[t.ciftciler?.telefon, t.ciftciler?.telegram_chat ? 'Telegram bağlı' : 'Telegram bağlı değil'].filter(Boolean).join(' · ')}{muhendis(t) ? ` · Mühendis: ${muhendis(t)}` : ' · Mühendis atanmamış'}</small>
+            </article>
+          )) : <p className="kp-kutu kp-tamam">✓ Yüksek riskli tarla yok.{v.dikkat ? ` ${v.dikkat} tarlada "Dikkat" seviyesinde risk var; Tarlalar sekmesinde görebilirsin.` : ''}</p>}
+          {ozet.hatali > 0 && <p className="kp-mesaj hata">{ozet.hatali} tarlanın riski hesaplanamadı (ürün bilgisi yok ya da hava verisi alınamadı); bu listeye girmedi.</p>}
+        </section>
       )}
 
-      <h3>SKA 12 katkısı <span className="kp-ikincil">(sorumlu üretim, son 12 ay)</span></h3>
-      <div className="kp-sayilar">
-        <div><b>{ska.erteleme}</b><span>yağmur yüzünden ertelenen sulama</span></div>
-        <div><b>{sayi(donum(ska.alan), 1)}</b><span>dönüm tarlada sulama yağmura bırakıldı</span></div>
-        <div><b>{onlem}</b><span>uyarı sonrası alınan önlem</span></div>
-        <div><b>{ska.ilac} / {ska.gubre}</b><span>deftere yazılan ilaçlama / gübre</span></div>
-      </div>
-      <p className="kp-kaynak">BM Sürdürülebilir Kalkınma Amacı 12: su tasarrufu (12.2), don ve hastalık kaybını önleme (12.3), ilaç ve gübre kaydı (12.4). Sayıların hepsi gerçek kayıttır: çiftçilerin uyarı geçmişi, tarla defteri ve haritadan ölçülen tarla alanı. Tahmini değer kullanılmaz.</p>
+      <section>
+        <h3>Haftanın havası</h3>
+        {!hava ? <p className="kp-ikincil">Yükleniyor…</p> : hava.hata ? <p className="kp-mesaj hata">Hava verisi alınamadı. Biraz sonra tekrar dene.</p> : (
+          <table className="kp-tablo">
+            <thead><tr><th>Bölge</th><th>En soğuk</th><th>En sıcak</th><th>Yağış</th><th>0 °C altı gün</th></tr></thead>
+            <tbody>{hava.map((b) => (
+              <tr key={b.ad}><td>{b.ad}</td><td className={b.dip < 0 ? 'kirmizi' : ''}>{r1(b.dip)} °C<small>{gunYaz(`${b.dipGun}T12:00`)}</small></td><td>{r1(b.tepe)} °C</td><td>{r1(b.yagis)} mm</td><td>{b.sifirAlti}</td></tr>
+            ))}</tbody>
+          </table>
+        )}
+        {v.buHafta && <p className="kp-kaynak">Pazartesiden bugüne kadar. Bugünün kalan saatleri tahmindir.</p>}
+      </section>
 
-      <h3>Ürün dağılımı <span className="kp-ikincil">(dönüm)</span></h3>
-      <div className="kp-kutu">
-        {urunler.length ? urunler.map((u) => (
-          <div key={u.ad} className="kp-cubuk" title={`${u.ad}: ${sayi(u.donum, 1)} dönüm, ${u.tarla} tarla`}>
-            <span>{u.ad}</span>
-            <div><i style={{ width: `${(u.donum / enCok) * 100}%` }} /></div>
-            <b>{sayi(u.donum, 1)}</b>
-          </div>
-        )) : <p className="kp-ikincil kp-kucuk">Henüz tarla yok.</p>}
-      </div>
+      <section>
+        <h3>{v.buHafta ? 'Bu hafta' : 'O hafta'} görülen riskler</h3>
+        {v.bakilan ? (
+          <>
+            <table className="kp-tablo">
+              <thead><tr><th>Risk</th><th>Yüksek</th><th>Dikkat</th></tr></thead>
+              <tbody>{v.riskOzet.map((k) => <tr key={k.id}><td>{RISK_TUR[k.id]}</td><td className={k.yuksek ? 'kirmizi' : ''}>{k.yuksek} tarla</td><td>{k.dikkat} tarla</td></tr>)}</tbody>
+            </table>
+            <p className="kp-kaynak">{v.tarla} tarladan {v.bakilan} tanesinin kaydı var. Çiftçi uygulamada tarlasını açtığı gün kaydedilir.</p>
+          </>
+        ) : <p className="kp-kutu kp-ikincil">Kayıt yok: {v.buHafta ? 'bu' : 'o'} hafta hiçbir çiftçi uygulamada tarlasını açmamış.</p>}
+      </section>
 
-      <h3>Bölgelere göre</h3>
-      <table className="kp-tablo">
-        <thead><tr><th>Bölge</th><th>Tarla</th><th>Dönüm</th><th>Riskli</th></tr></thead>
-        <tbody>
-          {bolgeler.map((b) => (
-            <tr key={b.ad}><td>{b.ad}</td><td>{b.tarla}</td><td>{sayi(b.donum, 1)}</td><td className={b.riskli ? 'kirmizi' : ''}>{b.riskli}</td></tr>
-          ))}
-        </tbody>
-      </table>
-
-      <h3>Gönderilen uyarılar</h3>
-      {uyarilar.length ? (
-        <div className="kp-kutu">
-          {uyarilar.map((b) => (
-            <div key={b.id} className="kp-gecmis-satir">
-              <span className="kp-simge">📢</span>
-              <span>
-                <b>{new Date(b.tarih).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })} · {b.hedef} tarla</b>
-                <small>Telegram'dan {b.ulasan} çiftçiye ulaştı · {b.onlem}/{b.ciftci} çiftçi sonrasında işlem yazdı</small>
-                {b.not_metni && <small>Not: {b.not_metni}</small>}
-              </span>
+      <section>
+        <h3>Yapılan işler <span className="kp-ikincil">(tarla defterinden)</span></h3>
+        {v.isler.length ? (
+          <>
+            <div className="kp-sayilar">
+              {['sulama', 'ilac', 'gubre', 'hasat'].map((k) => <div key={k}><b>{isSay(k)}</b><span>{DEFTER_TUR[k]}</span></div>)}
             </div>
-          ))}
+            <table className="kp-tablo kp-isler">
+              <thead><tr><th>Gün</th><th>Çiftçi</th><th>İş</th></tr></thead>
+              <tbody>{v.isler.map((x) => <tr key={`${x.ciftci_id}${x.id}`}><td>{gunYaz(`${x.tarih}T12:00`)}</td><td>{ciftciAdi(x.c)}</td><td>{DEFTER_TUR[x.tur] || 'Not'}{x.not ? `: ${x.not}` : ''}</td></tr>)}</tbody>
+            </table>
+          </>
+        ) : <p className="kp-kutu kp-ikincil">Kayıt yok. Çiftçiler suladığında, ilaç ya da gübre attığında uygulamadaki tarla defterine yazarsa burada görünür.</p>}
+      </section>
+
+      <section>
+        <h3>Gönderilen uyarılar</h3>
+        {v.uyarilar.length ? (
+          <>
+            <p className="kp-kutu">{v.uyariHedef} çiftçinin tarlası için uyarı çıktı, <b>{v.ulasan}</b> Telegram mesajı ulaştı. Uyarıdan sonra <b>{v.uyariYazan}</b> çiftçi deftere işlem yazdı.</p>
+            <div className="kp-kutu">
+              {v.uyarilar.map((b) => (
+                <div key={b.id} className="kp-gecmis-satir">
+                  <span>
+                    <b>{new Date(b.tarih).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })} · {b.hedef} tarla</b>
+                    <small>Telegram'dan {b.ulasan} çiftçiye ulaştı · {b.yazanlar.length}/{b.ciftciler.length} çiftçi sonrasında işlem yazdı</small>
+                    {b.not_metni && <small>Not: {b.not_metni}</small>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : <p className="kp-kutu kp-ikincil">{v.buHafta ? 'Bu' : 'O'} hafta toplu uyarı gönderilmedi.</p>}
+      </section>
+
+      {v.buHafta && (v.eksik.ulasilamaz.length + v.eksik.telegramsiz.length + v.eksik.urunsuz.length + v.eksik.sessiz.length + tarlasiz > 0) && (
+        <section>
+          <h3>Tamamlanması gerekenler</h3>
+          <ul className="kp-kutu kp-eksik">
+            {v.eksik.ulasilamaz.length > 0 && <li><b>{v.eksik.ulasilamaz.length} çiftçiye ulaşılamıyor</b> (telefon da Telegram da yok): {adlar(v.eksik.ulasilamaz)}</li>}
+            {v.eksik.telegramsiz.length > 0 && <li><b>{v.eksik.telegramsiz.length} çiftçi toplu uyarı alamıyor</b>, Telegram'ı bağlı değil: {adlar(v.eksik.telegramsiz)}</li>}
+            {v.eksik.urunsuz.length > 0 && <li><b>{v.eksik.urunsuz.length} tarlanın ürünü yazılmamış</b>, riski hesaplanamıyor: {v.eksik.urunsuz.slice(0, 6).map((t) => `${t.ad || 'Tarla'} (${ciftciAdi(t.ciftciler)})`).join(', ')}{v.eksik.urunsuz.length > 6 ? '…' : ''}</li>}
+            {v.eksik.sessiz.length > 0 && <li><b>{v.eksik.sessiz.length} çiftçi 7 günden uzun süredir uygulamayı açmamış</b>: {adlar(v.eksik.sessiz)}</li>}
+            {tarlasiz > 0 && <li><b>{tarlasiz} çiftçi bağlanmış ama tarla eklememiş.</b></li>}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <h3>Ürünler</h3>
+        <table className="kp-tablo">
+          <thead><tr><th>Ürün</th><th>Tarla</th><th>Dönüm</th>{v.buHafta && <th>Şu an riskli</th>}</tr></thead>
+          <tbody>{dagilim.map((u) => <tr key={u.ad}><td>{u.ad}</td><td>{u.tarla}</td><td>{sayi(u.donum, 1)}</td>{v.buHafta && <td className={u.riskli ? 'kirmizi' : ''}>{u.riskli}</td>}</tr>)}</tbody>
+        </table>
+        {!v.buHafta && <p className="kp-kaynak">Tarla, alan ve ürün bilgileri bugünkü halidir.</p>}
+      </section>
+
+      <section>
+        <h3>SKA 12 katkısı <span className="kp-ikincil">(sorumlu üretim, son 12 ay)</span></h3>
+        <div className="kp-sayilar">
+          <div><b>{ska.erteleme}</b><span>yağmur yüzünden ertelenen sulama</span></div>
+          <div><b>{sayi(donum(ska.alan), 1)}</b><span>dönüm tarlada sulama yağmura bırakıldı</span></div>
+          <div><b>{tumOnlem}</b><span>uyarıdan sonra işlem yazan çiftçi</span></div>
+          <div><b>{ska.ilac} / {ska.gubre}</b><span>deftere yazılan ilaçlama / gübre</span></div>
         </div>
-      ) : <p className="kp-ikincil kp-kucuk">Henüz uyarı gönderilmedi. Tarlalar sekmesinde riskli tarla olunca "Telegram uyarısı gönder" düğmesi çıkar.</p>}
-      <p className="kp-kaynak">Yönetime ya da sigortaya gösterilebilecek sezon özeti. "İşlem yazdı" bilgisi çiftçinin uygulamadaki tarla defterinden gelir.</p>
+        <p className="kp-kaynak">BM Sürdürülebilir Kalkınma Amacı 12: su tasarrufu (12.2), don ve hastalık kaybını önleme (12.3), ilaç ve gübre kaydı (12.4). Sayıların hepsi gerçek kayıttır: çiftçilerin uyarı geçmişi, tarla defteri ve haritadan ölçülen tarla alanı. Tahmini değer kullanılmaz.</p>
+      </section>
+
+      <p className="kp-kaynak">Hazırlanma: {new Date().toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'short' })}. {HAVA_KAYNAK}. Bitki sağlığı: Contains modified Copernicus Sentinel data {new Date().getFullYear()}. Adresler: © OpenStreetMap. Riskler tahmindir, değerler yaklaşıktır. Çiftçilerin adı ve telefonu bulunur; kurum dışına verirken dikkat et.</p>
     </div>
   )
 }
@@ -869,6 +990,7 @@ function Harita({ tarlalar, riskler, secili, onSec }) {
   useEffect(() => {
     const p = secili && sekiller.current[secili]
     // Üstte, tarla özeti balonuna yer bırak
+    harita.current.invalidateSize({ animate: false }) // rapordan gelindiyse harita yeni açıldı
     if (p) harita.current.fitBounds(p.getBounds(), { paddingTopLeft: [40, 160], paddingBottomRight: [40, 30], maxZoom: 17 })
   }, [secili])
 
