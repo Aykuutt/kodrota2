@@ -378,7 +378,7 @@ function Gecmis() {
 
 function Yardim() {
   const sorular = [
-    ['Tarla Ajanı nasıl çalışır?', 'Tarlanın konumu için canlı hava tahminini (Open-Meteo), uydudan bitki sağlığını (Copernicus Sentinel-2) ve arazi yüksekliğini birleştirir. Ürününe ve dönemine göre don, hastalık, yağmur ve sulama risklerini hesaplar.'],
+    ['Verimo nasıl çalışır?', 'Tarlanın konumu için canlı hava tahminini (Open-Meteo), uydudan bitki sağlığını (Copernicus Sentinel-2) ve arazi yüksekliğini birleştirir. Ürününe ve dönemine göre don, hastalık, yağmur ve sulama risklerini hesaplar.'],
     ['Don riskini nasıl hesaplıyorsunuz?', 'MGM Zirai Don Uyarı Sistemi’ndeki yöntemle: tahmin edilen en düşük sıcaklığı, ürününün o dönemdeki kritik sıcaklığıyla karşılaştırırız. Açık ve rüzgârsız gecelerde ve çukur arazide bitki seviyesini daha soğuk hesaplarız. Riskler sekmesinde her adımı görebilirsin.'],
     ['“Ne kadar eminim” ne demek?', 'Tahminin ne kadar ileride olduğuna ve eşiğe ne kadar yakın olduğuna bakarız. Yarın için tahmin, 4 gün sonrası için tahminden daha güvenilirdir.'],
     ['Bilgilerim nerede saklanıyor?', 'Demo sürümünde her şey sadece bu cihazda saklanır. Hesabım bölümünden tümünü silebilirsin.'],
@@ -463,7 +463,7 @@ export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil,
               </button>
             )}
             <button className="pp-cikis" onClick={onCikis}>Çıkış yap</button>
-            <p className="pp-not orta">Tarla Ajanı · demo sürümü</p>
+            <p className="pp-not orta">Verimo · demo sürümü</p>
           </>
         ) : (
           <>

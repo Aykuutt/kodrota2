@@ -50,7 +50,7 @@ export default function App() {
       <main>
         <section className="sec center">
           <div className="hero">
-            <h1>Tarla Ajanı</h1>
+            <h1>Verimo</h1>
             <p>Çiftçiye sesli konuşan, kararlarının nedenini açıklayan bir tarla asistanı.</p>
             <div className="scroll">Kaydır ↓</div>
           </div>
@@ -156,7 +156,7 @@ export default function App() {
             <div className="chat">
               <div className="chat-ust">
                 <span className="avatar">🌱</span>
-                <div><b>Tarla Ajanı</b><small>bot · çevrimiçi</small></div>
+                <div><b>Verimo</b><small>bot · çevrimiçi</small></div>
               </div>
               <div className="msg ben">
                 <span className="ses">🎤 <i /><i /><i /><i /><i /><i /><i /> 0:03</span>

@@ -15,7 +15,7 @@ const ALANLAR = [
 
 // Geçmiş bir gün için aynı biçimde saatlik veri (Open-Meteo geçmiş tahmin arşivi).
 // Canlı hesapta kullanılmaz; sadece "Geçmiş don gecesi" tekrar oynatması içindir.
-// "simdi", o günün 14:00'ı kabul edilir: o öğleden sonra Tarla Ajanı'na bakılsaydı ne derdi?
+// "simdi", o günün 14:00'ı kabul edilir: o öğleden sonra Verimo'ya bakılsaydı ne derdi?
 export async function havaGetirTarih(lat, lon, gun) {
   const g = (k) => new Date(Date.parse(gun + 'T12:00:00Z') + k * 864e5).toISOString().slice(0, 10)
   const url = new URL('https://historical-forecast-api.open-meteo.com/v1/forecast')

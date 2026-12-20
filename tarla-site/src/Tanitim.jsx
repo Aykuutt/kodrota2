@@ -71,7 +71,7 @@ export default function Tanitim() {
     <div className="tanitim">
       <header className="ust-menu">
         <div className="ic">
-          <a className="logo" href="#"><span className="logo-isaret" />Tarla Ajanı</a>
+          <a className="logo" href="#"><span className="logo-isaret" />Verimo</a>
           <nav>
             <a href="#ozellikler">Neye yarar</a>
             <a href="#nasil">Nasıl çalışır</a>
@@ -162,7 +162,7 @@ export default function Tanitim() {
           <div className="chat belir">
             <div className="chat-ust">
               <span className="avatar">🌱</span>
-              <div><b>Tarla Ajanı</b><small>bot · çevrimiçi</small></div>
+              <div><b>Verimo</b><small>bot · çevrimiçi</small></div>
             </div>
             <div className="msg ben">
               <span className="ses">🎤 <i /><i /><i /><i /><i /><i /><i /> 0:03</span>
@@ -199,7 +199,7 @@ export default function Tanitim() {
 
       {/* Neden */}
       <section className="bolum gri">
-        <h2 className="belir">Neden Tarla Ajanı?</h2>
+        <h2 className="belir">Neden Verimo?</h2>
         <div className="neden belir">
           {[
             ['Donanım yok', 'Sensör, istasyon ya da drone almadan çalışır. Veri uydudan ve hava modellerinden gelir.'],
@@ -245,7 +245,7 @@ export default function Tanitim() {
         <p className="ust-yazi">Ekip</p>
         <h2>3 kişilik bir ekip, tek hedef.</h2>
         <p className="bolum-giris">
-          Tarla Ajanı, çiftçinin tarlasını uydu ve hava verisiyle takip eden sesli bir asistan olarak geliştiriliyor.
+          Verimo, çiftçinin tarlasını uydu ve hava verisiyle takip eden sesli bir asistan olarak geliştiriliyor.
         </p>
       </section>
 
@@ -254,7 +254,7 @@ export default function Tanitim() {
           Hava verisi: Open-Meteo (CC BY 4.0). Uydu: Contains modified Copernicus Sentinel data 2026. Yükseklik: Copernicus DEM GLO-30.
           3D modeller: Quaternius ve Kenney (CC0).
         </p>
-        <p>Bu site bir ön denemedir; örnek senaryolardaki değerler temsilidir. © 2026 Tarla Ajanı ekibi</p>
+        <p>Bu site bir ön denemedir; örnek senaryolardaki değerler temsilidir. © 2026 Verimo ekibi</p>
       </footer>
     </div>
   )

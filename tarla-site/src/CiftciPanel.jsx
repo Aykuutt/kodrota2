@@ -30,7 +30,7 @@ function TelegramBagla({ merkez, profil }) {
   return (
     <div className="ap-telegram">
       <div>
-        <b>Tarla Ajanı ile sesli konuş</b>
+        <b>Verimo ile sesli konuş</b>
         <p>Tarlanı ve profilini Telegram botuna bağla. Sonra sesli mesajla "Bu gece don var mı?" diye sor.</p>
         <a className="ap-dugme" href={link} target="_blank" rel="noreferrer">Telegram'a bağla</a>
       </div>
@@ -318,7 +318,7 @@ function GecmisDon({ merkez, profil, analiz, onKapat }) {
         <h2>Geçmiş don gecesi</h2>
         <p className="ap-ikincil">
           {GECMIS_OLAY.ad}: {GECMIS_OLAY.aciklama}. Bu tarlanın o günlere ait gerçek saatlik verisiyle, 10 Nisan öğleden sonra
-          Tarla Ajanı'na bakılsaydı ne söyleyeceğini gösteriyoruz.
+          Verimo'ya bakılsaydı ne söyleyeceğini gösteriyoruz.
         </p>
         {hata && <p className="ap-hata">{hata}</p>}
         {!hava && !hata && <p className="ap-ikincil">Arşivden veri alınıyor…</p>}
@@ -326,7 +326,7 @@ function GecmisDon({ merkez, profil, analiz, onKapat }) {
           <>
             <div className="ap-profil statik"><span>{urun.ad} · {urun.donemler[o.donem].ad}</span><b>o tarihteki dönem</b></div>
             <div className={`ap-ajan ${don.seviye}`}>
-              <span className="ap-etiket">10 Nisan 2025, 14:00 · Tarla Ajanı derdi ki</span>
+              <span className="ap-etiket">10 Nisan 2025, 14:00 · Verimo derdi ki</span>
               <p>{don.ozet}</p>
               {don.oneri && <p className="ap-ajan-oneri"><b>Ne yapmalı:</b> {don.oneri}</p>}
             </div>
@@ -504,7 +504,7 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onRis
 
       <div className={`ap-ajan ${oncelikli.seviye}`}>
         <div className="ap-ajan-ust">
-          <span className="ap-etiket">Tarla Ajanı diyor ki</span>
+          <span className="ap-etiket">Verimo diyor ki</span>
           <span className="ap-rozet">{RISK_SIMGE[oncelikli.id]} {oncelikli.ad} · {oncelikli.seviyeAdi || SEVIYE_ADI[oncelikli.seviye]}</span>
         </div>
         <p className="ap-ajan-metin">{oncelikli.ozet}</p>

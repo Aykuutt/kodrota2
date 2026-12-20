@@ -33,7 +33,7 @@ export default function Giris() {
 
   return (
     <div className="giris-sayfa">
-      <a className="giris-logo" href="#"><span className="logo-isaret" />Tarla Ajanı</a>
+      <a className="giris-logo" href="#"><span className="logo-isaret" />Verimo</a>
 
       <div className="giris-ic">
         <h1>{kayitli && hesap.ad ? `Tekrar hoş geldin, ${hesap.ad}.` : 'Hoş geldin.'}</h1>

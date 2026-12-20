@@ -27,7 +27,7 @@ function Kabuk({ children, ust }) {
   return (
     <div className="kp-kabuk">
       <header className="kp-ust">
-        <a className="giris-logo" href="#"><span className="logo-isaret" />Tarla Ajanı</a>
+        <a className="giris-logo" href="#"><span className="logo-isaret" />Verimo</a>
         <span className="kp-ust-etiket">Kurum paneli</span>
         <span style={{ flex: 1 }} />
         {ust}
