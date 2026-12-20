@@ -121,7 +121,10 @@ function don(hava, profil, analiz) {
     const etkin = g.en.sicaklik - (radyasyon ? 1.5 : 0) - (cukur ? 1 : 0)
     return { ...g, radyasyon, etkin, seviye: donSeviyesi(etkin, d), kisa: GUN_KISA[gunOf(g.tarih)] }
   })
-  gunler.forEach((g, k) => { g.etiket = k === 0 ? 'Bugün' : k === 1 ? 'Yarın' : g.kisa })
+  gunler.forEach((g, k) => {
+    g.etiket = k === 0 ? 'Bugün' : k === 1 ? 'Yarın' : g.kisa
+    g.etiketUzun = k === 0 ? 'bugün' : k === 1 ? 'yarın' : GUNLER[gunOf(g.tarih)]
+  })
 
   const enKotu = [...gunler].sort((a, b) => SIRA[a.seviye] - SIRA[b.seviye] || a.etkin - b.etkin)[0]
   const en = enKotu.en
@@ -131,7 +134,7 @@ function don(hava, profil, analiz) {
   if (d.t10 == null) {
     return {
       id: 'don', ad: 'Don', seviye: 'dusuk', gunler,
-      ozet: `${urun.ad} tarlan şu an boş görünüyor (${d.ad}); dondan zarar görecek bitki yok. 4 gün içinde en düşük ${derece(en.sicaklik)}.`,
+      ozet: `${urun.ad} için tarlan şu an boş (ekim öncesi); dondan zarar görecek bitki yok. 4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiketUzun}).`,
       nedenler: [`4 gün içinde en düşük sıcaklık ${ne(en.t, simdiT)}: ${derece(en.sicaklik)}`],
     }
   }
@@ -152,8 +155,8 @@ function don(hava, profil, analiz) {
   } else {
     const pay = enKotu.etkin - d.t10
     ozet = PASIF.has(profil.donem)
-      ? `${urun.ad} şu an ${d.ad.toLocaleLowerCase('tr-TR')} döneminde ve ${derece(d.t10)}'ye kadar dayanır. 4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiket.toLocaleLowerCase('tr-TR')}); don riski yok.`
-      : `4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiket.toLocaleLowerCase('tr-TR')}). ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşiğin ${r1(pay)} °C üstünde; don riski yok.`
+      ? `${urun.ad} şu an ${d.ad.toLocaleLowerCase('tr-TR')} döneminde ve ${derece(d.t10)}'ye kadar dayanır. 4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiketUzun}); eşiğin ${r1(pay)} °C üstünde, don riski yok.`
+      : `4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiketUzun}). ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşiğin ${r1(pay)} °C üstünde; don riski yok.`
   }
   return { id: 'don', ad: 'Don', seviye, ozet, nedenler, gunler, kaynak: d.kaynak || urun.kaynak }
 }
@@ -183,7 +186,9 @@ function hastalik({ saatler, simdi }, profil) {
   if (PASIF.has(profil.donem)) {
     return {
       id: 'hastalik', ad: 'Hastalık', seviye: 'dusuk', nedenler,
-      ozet: `${urun.ad} ${d.ad.toLocaleLowerCase('tr-TR')} döneminde; yaprak ve çiçek olmadığı için ${h.ad} riski düşük.${nemli.length >= 12 ? ` Yine de son günlerde ${nemli.length} saat nem %90'ın üstündeydi; hava ısınıp bitki uyanınca risk hızla artar.` : ''}`,
+      ozet: profil.donem === 'bos'
+        ? `Tarlan şu an boş (ekim öncesi): ${h.ad} riski yok.`
+        : `${urun.ad} ${d.ad.toLocaleLowerCase('tr-TR')} döneminde; bitki büyümediği için ${h.ad} riski düşük.${nemli.length >= 12 ? ` Yine de son günlerde ${nemli.length} saat nem %90'ın üstündeydi; hava ısınıp bitki uyanınca risk hızla artar.` : ''}`,
     }
   }
   let seviye = 'dusuk'
@@ -256,7 +261,9 @@ function sulama({ saatler, simdi }, profil) {
   if (profil.sulama === 'yok') {
     ozet = `Kuru tarım yapıyorsun; bilgi için toprak nemi %${nem != null ? r1(nem * 100) : '?'}, 3 günde ${r1(yagis)} mm yağış bekleniyor.`
   } else if (PASIF.has(profil.donem) && !(nem != null && nem < 0.12)) {
-    ozet = `${d.ad} döneminde bitkinin su ihtiyacı çok az; toprak nemi %${nem != null ? r1(nem * 100) : '?'}. Şimdi sulamaya gerek yok.${fazla}`
+    ozet = profil.donem === 'bos'
+      ? `Tarlan şu an boş (ekim öncesi): sulama gerekmez. Toprak nemi %${nem != null ? r1(nem * 100) : '?'}; ekimden önce bu değeri takip et.`
+      : `${d.ad} döneminde bitkinin su ihtiyacı çok az; toprak nemi %${nem != null ? r1(nem * 100) : '?'}. Şimdi sulamaya gerek yok.${fazla}`
   } else if (yagis >= 5) {
     ozet = `3 gün içinde ${r1(yagis)} mm yağmur bekleniyor. Sulamayı yağmurdan sonraya bırak, su ve emek boşa gitmesin.`
   } else if (nem != null && nem < 0.15 && et0 - yagis > 4) {
@@ -280,7 +287,7 @@ export function tarlaNotlari(analiz, profil) {
   if (a) {
     if (a.cukur) notlar.push({ baslik: 'Tarlan çukurda', metin: `Tarlan çevresinden yaklaşık ${r1(Math.abs(a.fark))} m aşağıda. Açık ve rüzgârsız gecelerde soğuk hava burada birikir; don uyarılarını buna göre 1 °C daha sıkı hesaplıyoruz.` })
     else if (a.yuksekte) notlar.push({ baslik: 'Tarlan yamaçta', metin: `Tarlan çevresinden yaklaşık ${r1(a.fark)} m yukarıda. Soğuk hava aşağı aktığı için gece donlarına karşı çevresine göre daha şanslı.` })
-    else notlar.push({ baslik: 'Arazi düz', metin: `Tarlan çevresiyle aynı seviyede (fark ${r1(a.fark)} m). Soğuk hava birikmesi beklenmiyor.` })
+    else notlar.push({ baslik: 'Arazi düz', metin: `Tarlan çevresiyle aynı seviyede (${Math.abs(a.fark) < 0.5 ? 'fark yok' : `fark ${r1(Math.abs(a.fark))} m`}). Soğuk hava birikmesi beklenmiyor.` })
   }
   const n = analiz.ndvi
   if (n?.ort != null) {

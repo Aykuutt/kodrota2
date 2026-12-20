@@ -170,7 +170,7 @@ function Seslendir({ metin }) {
   return <button className="ap-ses" onClick={tikla}>{konusuyor ? '■ Durdur' : '▶ Sesli dinle'}</button>
 }
 
-function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil }) {
+function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, sureler }) {
   if (havaHata) return <p className="ap-hata">{havaHata}</p>
   if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
   const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
@@ -225,6 +225,12 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil }) {
         </>
       )}
       <p className="ap-kaynak">{HAVA_KAYNAK}. Uydu: Copernicus Sentinel-2.</p>
+      {sureler && (
+        <p className="ap-kaynak">
+          Uydu analizi {sureler.toplam.toLocaleString('tr-TR')} sn: NDVI serisi {sureler.ndviSerisi.toLocaleString('tr-TR')} sn ·
+          görüntüler {sureler.goruntuler.toLocaleString('tr-TR')} sn · yükseklik {sureler.yukseklik.toLocaleString('tr-TR')} sn
+        </p>
+      )}
     </div>
   )
 }
@@ -370,7 +376,7 @@ export default function CiftciPanel() {
           ust={ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
           geri={{ onClick: () => setDurum('harita'), yazi: '← Başka tarla' }}
           ekSekmeler={[
-            { id: 'ozet', ad: 'Özet', icerik: <OzetPaneli {...ortak} ad={ad} onProfil={() => setProfilAcik(true)} /> },
+            { id: 'ozet', ad: 'Özet', icerik: <OzetPaneli {...ortak} ad={ad} sureler={sahne.sureler} onProfil={() => setProfilAcik(true)} /> },
             { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli {...ortak} /> },
           ]}
         />
