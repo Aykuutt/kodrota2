@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import UyduView from './UyduView.jsx'
-import { havaGetir, riskleriHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI } from './risk.js'
+import { havaGetir, havaGetirTarih, riskleriHesapla, donHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI } from './risk.js'
 import { URUNLER, SULAMA, EKIPMAN, onerilenDonem, varsayilanProfil, profilOku, profilYaz } from './urunler.js'
 import { tarlaAnalizi } from './tarlaAnalizi.js'
 
@@ -149,6 +149,79 @@ function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
   )
 }
 
+// ---------- Geçmiş don gecesi (canlı hesaptan ayrı, geçmiş tarihli gerçek veriyle tekrar oynatma) ----------
+const GECMIS_OLAY = { gun: '2025-04-10', ad: '10–13 Nisan 2025', aciklama: 'Türkiye’nin birçok bölgesinde meyve bahçelerini vuran ilkbahar don olayı' }
+
+function GecmisDon({ merkez, profil, analiz, onKapat }) {
+  const [hava, setHava] = useState(null)
+  const [hata, setHata] = useState(null)
+  useEffect(() => {
+    havaGetirTarih(merkez[1], merkez[0], GECMIS_OLAY.gun).then(setHava).catch((e) => setHata(e.message))
+  }, [])
+
+  // O tarihteki dönem: ürünün takvimine göre (Nisan: elmada çiçeklenme gibi)
+  const o = { ...profil, donem: onerilenDonem(profil.urun, new Date(GECMIS_OLAY.gun + 'T12:00:00')) }
+  const urun = URUNLER[o.urun]
+  const don = hava && donHesapla(hava, o, analiz)
+  const riskli = don && (don.seviye === 'yuksek' || don.seviye === 'kritik')
+
+  return (
+    <div className="ap-perde" onClick={onKapat}>
+      <div className="ap-sayfa" onClick={(e) => e.stopPropagation()}>
+        <div className="ap-tutamac" />
+        <span className="ap-gecmis-rozet">Geçmiş tarihli gerçek veri · canlı uyarı değildir</span>
+        <h2>Geçmiş don gecesi</h2>
+        <p className="ap-ikincil">
+          {GECMIS_OLAY.ad}: {GECMIS_OLAY.aciklama}. Bu tarlanın o günlere ait gerçek saatlik verisiyle, 10 Nisan öğleden sonra
+          Tarla Ajanı'na bakılsaydı ne söyleyeceğini gösteriyoruz.
+        </p>
+        {hata && <p className="ap-hata">{hata}</p>}
+        {!hava && !hata && <p className="ap-ikincil">Arşivden veri alınıyor…</p>}
+        {don && (
+          <>
+            <div className="ap-profil statik"><span>{urun.ad} · {urun.donemler[o.donem].ad}</span><b>o tarihteki dönem</b></div>
+            <div className={`ap-ajan ${don.seviye}`}>
+              <span className="ap-etiket">10 Nisan 2025, 14:00 · Tarla Ajanı derdi ki</span>
+              <p>{don.ozet}</p>
+            </div>
+            <h3 className="ap-baslik">Don takvimi <span>10–13 Nisan 2025</span></h3>
+            <div className="ap-gunler">
+              {don.gunler.map((g, k) => (
+                <div key={g.tarih} className={`ap-gun ${g.seviye}`}>
+                  <span>{+g.tarih.slice(8)} Nis</span>
+                  <b>{Math.round(g.en.sicaklik)}°</b>
+                  <i>{SEVIYE_ADI[g.seviye]}</i>
+                </div>
+              ))}
+            </div>
+            <ul className="ap-liste">{don.nedenler.map((n) => <li key={n}>{n}</li>)}</ul>
+
+            <h3 className="ap-baslik">Ekipmanın farklı olsaydı</h3>
+            {riskli ? (
+              <div className="ap-notlar">
+                {Object.entries(EKIPMAN).map(([id, ad]) => {
+                  const r = donHesapla(hava, { ...o, ekipman: id }, analiz)
+                  const talimat = r.ozet.split(/(?<=:\s(?:ağır\s)?zarar riski var\.)\s/)[1] || r.ozet
+                  return (
+                    <div key={id} className={`ap-notkart${id === profil.ekipman ? ' secili' : ''}`}>
+                      <b>{ad}{id === profil.ekipman ? ' (senin profilin)' : ''}</b>
+                      <p>{talimat}</p>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="ap-not">Bu tarlada o günlerde sıcaklık {urun.ad.toLocaleLowerCase('tr-TR')} için kritik eşiğe inmedi; ekipman önerisi gerekmedi. Daha yüksek ya da çukur bir tarla seçip tekrar dene.</p>
+            )}
+            <p className="ap-kaynak">Veri: Open-Meteo geçmiş tahmin arşivi (CC BY 4.0), tarlanın koordinatı. Kritik sıcaklıklar: {urun.donemler[o.donem].kaynak || urun.kaynak}.</p>
+          </>
+        )}
+        <button className="ap-dugme" onClick={onKapat}>Kapat</button>
+      </div>
+    </div>
+  )
+}
+
 // ---------- Özet ----------
 function Seslendir({ metin }) {
   const [konusuyor, setKonusuyor] = useState(false)
@@ -170,7 +243,7 @@ function Seslendir({ metin }) {
   return <button className="ap-ses" onClick={tikla}>{konusuyor ? '■ Durdur' : '▶ Sesli dinle'}</button>
 }
 
-function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, sureler }) {
+function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, onGecmis, sureler }) {
   if (havaHata) return <p className="ap-hata">{havaHata}</p>
   if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
   const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
@@ -203,6 +276,11 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, sureler }) {
           </div>
         ))}
       </div>
+
+      <button className="ap-gecmis" onClick={onGecmis}>
+        <span>Geçmiş bir don gecesini bu tarlada dene</span>
+        <b>{GECMIS_OLAY.ad} ›</b>
+      </button>
 
       <div className="ap-olcum">
         <div><span>Şu an</span><b>{Math.round(hava.anlik)} °C</b></div>
@@ -264,6 +342,7 @@ export default function CiftciPanel() {
   const haritaRef = useRef(null)
   const [durum, setDurum] = useState('harita') // harita | yukleniyor | sonuc
   const [profilAcik, setProfilAcik] = useState(false)
+  const [gecmisAcik, setGecmisAcik] = useState(false)
   const [ilkProfil, setIlkProfil] = useState(false)
   const [profil, setProfil] = useState(() => profilOku() || varsayilanProfil())
   const [mod, setMod] = useState('kare')
@@ -376,11 +455,12 @@ export default function CiftciPanel() {
           ust={ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
           geri={{ onClick: () => setDurum('harita'), yazi: '← Başka tarla' }}
           ekSekmeler={[
-            { id: 'ozet', ad: 'Özet', icerik: <OzetPaneli {...ortak} ad={ad} sureler={sahne.sureler} onProfil={() => setProfilAcik(true)} /> },
+            { id: 'ozet', ad: 'Özet', icerik: <OzetPaneli {...ortak} ad={ad} sureler={sahne.sureler} onProfil={() => setProfilAcik(true)} onGecmis={() => setGecmisAcik(true)} /> },
             { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli {...ortak} /> },
           ]}
         />
         {profilSayfasi}
+        {gecmisAcik && <GecmisDon merkez={sahne.tarla.merkez} profil={profil} analiz={analiz} onKapat={() => setGecmisAcik(false)} />}
       </div>
     )
   }

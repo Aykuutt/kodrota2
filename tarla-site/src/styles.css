@@ -784,3 +784,17 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
   .ap .kaynak { display: none; }
   .leaflet-bottom.leaflet-right { bottom: 58vh; }
 }
+
+/* Geçmiş don gecesi */
+.ap-gecmis {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin: 0 0 14px;
+  padding: 12px 14px; border-radius: 14px; border: 1px dashed rgba(0, 113, 227, 0.45); cursor: pointer;
+  background: rgba(0, 113, 227, 0.06); color: var(--ap-yazi); font: inherit; text-align: left;
+}
+.ap-gecmis span { font-size: 0.86rem; color: var(--ap-ikincil); }
+.ap-gecmis b { font-size: 0.95rem; color: var(--ap-mavi); font-weight: 600; }
+.ap-gecmis-rozet { display: inline-block; margin-bottom: 8px; padding: 4px 10px; border-radius: 980px; font-size: 0.72rem; font-weight: 600; background: #e8e8ed; color: #3a3a3c; }
+.ap-profil.statik { cursor: default; }
+.ap-profil.statik b { color: var(--ap-ikincil); font-weight: 400; }
+.ap-liste { margin: 0 0 16px; padding-left: 18px; font-size: 0.85rem; color: #3a3a3c; line-height: 1.5; }
+.ap-notkart.secili { background: rgba(0, 113, 227, 0.08); box-shadow: inset 0 0 0 1.5px rgba(0, 113, 227, 0.5); }

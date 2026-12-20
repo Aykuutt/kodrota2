@@ -13,6 +13,35 @@ const ALANLAR = [
   'precipitation', 'precipitation_probability', 'soil_moisture_3_to_9cm', 'et0_fao_evapotranspiration',
 ]
 
+// Geçmiş bir gün için aynı biçimde saatlik veri (Open-Meteo geçmiş tahmin arşivi).
+// Canlı hesapta kullanılmaz; sadece "Geçmiş don gecesi" tekrar oynatması içindir.
+// "simdi", o günün 14:00'ı kabul edilir: o öğleden sonra Tarla Ajanı'na bakılsaydı ne derdi?
+export async function havaGetirTarih(lat, lon, gun) {
+  const g = (k) => new Date(Date.parse(gun + 'T12:00:00Z') + k * 864e5).toISOString().slice(0, 10)
+  const url = new URL('https://historical-forecast-api.open-meteo.com/v1/forecast')
+  url.search = new URLSearchParams({
+    latitude: lat, longitude: lon, hourly: ALANLAR.join(','),
+    start_date: g(-2), end_date: g(4), timezone: 'auto',
+  })
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`Geçmiş hava verisi alınamadı (HTTP ${res.status}).`)
+  const j = await res.json()
+  const h = j.hourly
+  const saatler = h.time.map((t, i) => ({
+    t,
+    sicaklik: h.temperature_2m[i],
+    nem: h.relative_humidity_2m[i],
+    bulut: h.cloud_cover[i],
+    ruzgar: h.wind_speed_10m[i],
+    yagis: h.precipitation[i] ?? 0,
+    yagisOlasilik: h.precipitation_probability[i],
+    toprakNem: h.soil_moisture_3_to_9cm[i],
+    et0: h.et0_fao_evapotranspiration[i] ?? 0,
+  }))
+  const simdi = Math.max(0, saatler.findIndex((s) => s.t === `${gun}T14:00`))
+  return { saatler, simdi, anlik: saatler[simdi].sicaklik, rakim: j.elevation, gecmis: gun }
+}
+
 // Saatlik veri: son 2 gün + önümüzdeki 5 gün, tarlanın yerel saatiyle.
 export async function havaGetir(lat, lon) {
   const url = new URL('https://api.open-meteo.com/v1/forecast')
@@ -142,16 +171,19 @@ function don(hava, profil, analiz) {
   nedenler.push(`${urun.ad}, ${d.ad.toLocaleLowerCase('tr-TR')} döneminde: ${derece(d.t10)} ve altında zarar başlar${d.t90 != null ? `, ${derece(d.t90)} ve altında ağır zarar` : ''}`)
   nedenler.push(`En soğuk an ${ne(en.t, simdiT)}: hava ${derece(en.sicaklik)}`)
   if (enKotu.radyasyon) nedenler.push(`O saatte gökyüzü açık (bulut %${en.bulut}) ve rüzgâr zayıf (${r1(en.ruzgar)} km/s): bitki seviyesi yaklaşık 1,5 °C daha soğuk olur`)
-  else nedenler.push(`O saatte bulut %${en.bulut}, rüzgâr ${r1(en.ruzgar)} km/s: ısı kaybı yavaş, bitki seviyesi havaya yakın`)
+  else if (en.bulut < 30) nedenler.push(`O saatte gökyüzü açık (bulut %${en.bulut}) ama rüzgâr ${r1(en.ruzgar)} km/s: rüzgâr havayı karıştırdığı için bitki seviyesi havaya yakın`)
+  else nedenler.push(`O saatte bulut %${en.bulut}, rüzgâr ${r1(en.ruzgar)} km/s: bulut ısı kaybını yavaşlatır, bitki seviyesi havaya yakın`)
   if (cukur) nedenler.push(`Tarlan çevresinden ${r1(Math.abs(analiz.arazi.fark))} m aşağıda (çukur): soğuk hava burada birikir, yaklaşık 1 °C ekledik`)
   else if (analiz?.arazi?.yuksekte) nedenler.push(`Tarlan çevresinden ${r1(analiz.arazi.fark)} m yukarıda: soğuk hava aşağı akar, bu iyi bir şey`)
   nedenler.push(`Tahmini bitki seviyesi sıcaklığı: ${derece(enKotu.etkin)}`)
 
+  // Hava ile bitki seviyesi farklıysa (açık-rüzgârsız gece ya da çukur) bunu da söyle
+  const bitki = enKotu.etkin < en.sicaklik - 0.05 ? ` (bitki seviyesinde yaklaşık ${derece(enKotu.etkin)})` : ''
   let ozet
   if (seviye === 'kritik' || seviye === 'yuksek') {
-    ozet = `${ne(en.t, simdiT)} civarı ${derece(en.sicaklik)} bekleniyor; bitki seviyesinde ${derece(enKotu.etkin)}. ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşik ${derece(d.t10)}: ${seviye === 'kritik' ? 'ağır zarar riski var.' : 'zarar riski var.'} ${ekipmanTavsiyesi(profil.ekipman, en, simdiT, enKotu.radyasyon)}`
+    ozet = `${ne(en.t, simdiT)} civarı ${derece(en.sicaklik)}${bitki} bekleniyor. ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşik ${derece(d.t10)}: ${seviye === 'kritik' ? 'ağır zarar riski var.' : 'zarar riski var.'} ${ekipmanTavsiyesi(profil.ekipman, en, simdiT, enKotu.radyasyon)}`
   } else if (seviye === 'orta') {
-    ozet = `${ne(en.t, simdiT)} civarı ${derece(en.sicaklik)} bekleniyor; ${urun.ad.toLocaleLowerCase('tr-TR')} için kritik eşik ${derece(d.t10)}'ye yakın. O gece tarlayı takip et${profil.ekipman !== 'yok' ? `, ${EKIPMAN[profil.ekipman].toLocaleLowerCase('tr-TR')} hazır olsun` : ''}.`
+    ozet = `${ne(en.t, simdiT)} civarı ${derece(en.sicaklik)}${bitki} bekleniyor; ${urun.ad.toLocaleLowerCase('tr-TR')} için kritik eşik ${derece(d.t10)}'ye yakın. O gece tarlayı takip et${profil.ekipman !== 'yok' ? `, ${EKIPMAN[profil.ekipman].toLocaleLowerCase('tr-TR')} hazır olsun` : ''}.`
   } else {
     const pay = enKotu.etkin - d.t10
     ozet = PASIF.has(profil.donem)
@@ -311,6 +343,12 @@ const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz',
 function tarihYaz(t) {
   const [, a, g] = t.split('-').map(Number)
   return `${g} ${AYLAR[a - 1]}`
+}
+
+// Sadece don kuralını çalıştırır (geçmiş don gecesi tekrar oynatması için)
+export function donHesapla(hava, profil, analiz) {
+  const r = don(hava, profil, analiz)
+  return { ...r, ozet: r.ozet.charAt(0).toLocaleUpperCase('tr-TR') + r.ozet.slice(1) }
 }
 
 export function riskleriHesapla(hava, profil, analiz) {
