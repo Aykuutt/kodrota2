@@ -83,7 +83,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Soruyu ve tarlayı bizim API'nin adresine çevirir\nconst m = $('Mesaji coz').first().json\nconst soru = String($json.text ?? m.soru ?? '').trim()\nconst q = new URLSearchParams({ soru })\nif (m.kod) q.set('kod', m.kod)\nelse q.set('konum', m.konum)\nreturn { json: { chatId: m.chatId, soru, url: 'https://tarla-ajani.vercel.app/api/risk?' + q.toString() } }"
+        "jsCode": "// Soruyu ve tarlayı bizim API'nin adresine çevirir\nconst m = $('Mesaji coz').first().json\nconst soru = String($json.text ?? m.soru ?? '').trim()\n// n8n kod ortamında URLSearchParams yok; adresi elle kuruyoruz\nconst tarla = m.kod ? 'kod=' + encodeURIComponent(m.kod) : 'konum=' + encodeURIComponent(m.konum)\nconst url = 'https://tarla-ajani.vercel.app/api/risk?' + tarla + '&soru=' + encodeURIComponent(soru)\nreturn { json: { chatId: m.chatId, soru, url } }"
       },
       "id": "b1f0a001-0000-4000-8000-000000000008",
       "name": "Soruyu hazirla",

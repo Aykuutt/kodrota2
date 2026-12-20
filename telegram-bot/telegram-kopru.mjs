@@ -5,11 +5,22 @@
 // Bot anahtarı telegram-bot/.env dosyasında durur (GitHub'a gitmez):  TELEGRAM_BOT_TOKEN=123456:ABC...
 // Anahtar hiçbir yere yazdırılmaz.
 
-try {
-  process.loadEnvFile(new URL('./.env', import.meta.url))
-} catch {}
+import { readFileSync } from 'node:fs'
 
-const TOKEN = process.env.TELEGRAM_BOT_TOKEN
+// .env içinde "TELEGRAM_BOT_TOKEN=..." satırı; anahtar ayrı bir satıra yapıştırılmışsa onu da kabul et
+function anahtarOku() {
+  if (process.env.TELEGRAM_BOT_TOKEN) return process.env.TELEGRAM_BOT_TOKEN.trim()
+  try {
+    const metin = readFileSync(new URL('./.env', import.meta.url), 'utf8')
+    const esit = metin.match(/^\s*TELEGRAM_BOT_TOKEN\s*=\s*["']?(\d+:[\w-]{20,})["']?\s*$/m)
+    if (esit) return esit[1]
+    const yalin = metin.match(/^\s*["']?(\d+:[\w-]{20,})["']?\s*$/m)
+    if (yalin) return yalin[1]
+  } catch {}
+  return ''
+}
+
+const TOKEN = anahtarOku()
 const N8N_ADRES = process.env.N8N_TELEGRAM_WEBHOOK || 'http://localhost:5678/webhook/tarla-telegram'
 if (!TOKEN) {
   console.error('[köprü] telegram-bot/.env içinde TELEGRAM_BOT_TOKEN yok.')

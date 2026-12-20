@@ -47,7 +47,7 @@ process.on('SIGTERM', kapat)
 
 if (!existsSync(N8N)) { console.error(`n8n bulunamadı: ${N8N}`); process.exit(1) }
 const envYolu = join(BURASI, '.env')
-if (!existsSync(envYolu) || !/TELEGRAM_BOT_TOKEN=\S+/.test(readFileSync(envYolu, 'utf8'))) {
+if (!existsSync(envYolu) || !/^\s*(TELEGRAM_BOT_TOKEN\s*=\s*)?["']?\d+:[\w-]{20,}/m.test(readFileSync(envYolu, 'utf8'))) {
   console.error('telegram-bot/.env dosyasında TELEGRAM_BOT_TOKEN yok. Not Defteri ile şu satırı ekle:\n  TELEGRAM_BOT_TOKEN=<BotFather anahtarı>')
   process.exit(1)
 }
