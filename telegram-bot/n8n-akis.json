@@ -1,0 +1,190 @@
+{
+  "name": "Tarla Ajanı - Telegram sesli asistan",
+  "nodes": [
+    {
+      "parameters": { "updates": ["message"], "additionalFields": {} },
+      "id": "b1f0a001-0000-4000-8000-000000000001",
+      "name": "Telegram mesaji",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300],
+      "webhookId": "b1f0a001-0000-4000-8000-0000000000aa"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Gelen mesajı çözer. Tarla bilgisini (site kodu ya da konum) sohbet başına saklar.\n// yol: 0 = karşılama, 1 = sesli soru, 2 = yazılı soru, 3 = yardım\nconst g = $getWorkflowStaticData('global')\ng.tarlalar = g.tarlalar || {}\nconst m = $json.message || {}\nconst chatId = m.chat?.id\nconst ad = m.from?.first_name || ''\nconst metin = (m.text || '').trim()\nlet yol = 3, yanit = '', fileId = '', soru = ''\n\nconst k = metin.match(/^\\/start\\s+(-?[0-9a-z]{1,8}_-?[0-9a-z]{1,8}_[a-z][0-9a][0-9][0-9])$/)\nif (k) {\n  g.tarlalar[chatId] = { kod: k[1] }\n  yol = 0\n  yanit = `Merhaba ${ad}! Tarlan kaydedildi 🌱\\n\\nBana sesli mesajla soru sorabilirsin. Örneğin:\\n• \"Bu gece don var mı?\"\\n• \"Tarlayı sulayayım mı?\"\\n• \"Yarın ilaç atabilir miyim?\"`\n} else if (m.location) {\n  g.tarlalar[chatId] = { konum: `${m.location.latitude.toFixed(5)},${m.location.longitude.toFixed(5)}` }\n  yol = 0\n  yanit = `Konumun kaydedildi 📍\\nŞimdilik ürününü elma varsayıyorum. Ürününü seçmek için sitede tarlanı seçip \"Telegram'a bağla\"ya bas.\\n\\nŞimdi sesli mesajla sor: \"Bu gece don var mı?\"`\n} else {\n  const tarla = g.tarlalar[chatId]\n  const ses = m.voice || m.audio\n  if (!tarla) {\n    yanit = `Merhaba ${ad}! Ben Tarla Ajanı 🌱\\n\\nÖnce tarlanı tanımam lazım:\\n1) tarla-ajani.vercel.app adresinde tarlanı seç ve \"Telegram'a bağla\"ya bas, ya da\\n2) bana 📎 → Konum ile tarlanın konumunu gönder.`\n  } else if (ses) {\n    yol = 1\n    fileId = ses.file_id\n  } else if (metin && !metin.startsWith('/')) {\n    yol = 2\n    soru = metin\n  } else {\n    yanit = 'Sesli mesajla ya da yazarak soru sorabilirsin: \"Bu gece don var mı?\"'\n  }\n}\nconst tarla = g.tarlalar[chatId] || {}\nreturn { json: { yol, chatId, yanit, fileId, soru, kod: tarla.kod || '', konum: tarla.konum || '' } }"
+      },
+      "id": "b1f0a001-0000-4000-8000-000000000002",
+      "name": "Mesaji coz",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": { "mode": "expression", "numberOutputs": 4, "output": "={{ $json.yol }}" },
+      "id": "b1f0a001-0000-4000-8000-000000000003",
+      "name": "Ne geldi",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.yanit }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "b1f0a001-0000-4000-8000-000000000004",
+      "name": "Karsilama",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [700, 40]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.fileId }}",
+        "download": true,
+        "additionalFields": {}
+      },
+      "id": "b1f0a001-0000-4000-8000-000000000005",
+      "name": "Sesi indir",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [700, 220]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Telegram sesli mesajı .oga uzantılı gelir; Groq'a ogg olarak tanıt\nconst b = $input.item.binary.data\nb.fileName = 'ses.ogg'\nb.mimeType = 'audio/ogg'\nb.fileExtension = 'ogg'\nreturn $input.item"
+      },
+      "id": "b1f0a001-0000-4000-8000-000000000006",
+      "name": "Sesi hazirla",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/audio/transcriptions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "parameterType": "formBinaryData", "name": "file", "inputDataFieldName": "data" },
+            { "name": "model", "value": "whisper-large-v3-turbo" },
+            { "name": "language", "value": "tr" },
+            { "name": "response_format", "value": "json" },
+            { "name": "prompt", "value": "Çiftçi tarlası hakkında soru soruyor: don, ayaz, sulama, yağmur, ilaçlama, hastalık, elma, kiraz, zeytin, yonca, şeker pancarı." }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1f0a001-0000-4000-8000-000000000007",
+      "name": "Sesi yaziya cevir (Whisper)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 220]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Soruyu ve tarlayı bizim API'nin adresine çevirir\nconst m = $('Mesaji coz').first().json\nconst soru = String($json.text ?? m.soru ?? '').trim()\nconst q = new URLSearchParams({ soru })\nif (m.kod) q.set('kod', m.kod)\nelse q.set('konum', m.konum)\nreturn { json: { chatId: m.chatId, soru, url: 'https://tarla-ajani.vercel.app/api/risk?' + q.toString() } }"
+      },
+      "id": "b1f0a001-0000-4000-8000-000000000008",
+      "name": "Soruyu hazirla",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1360, 320]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": { "response": { "response": { "neverError": true } }, "timeout": 30000 }
+      },
+      "id": "b1f0a001-0000-4000-8000-000000000009",
+      "name": "Tarla Ajanina sor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1580, 320]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Soruyu hazirla').first().json.chatId }}",
+        "text": "={{ '🗣️ \"' + $('Soruyu hazirla').first().json.soru + '\"\\n\\n' + ($json.yazi || $json.hata || 'Şu an cevap veremiyorum, biraz sonra tekrar dene.') }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "b1f0a001-0000-4000-8000-00000000000a",
+      "name": "Yazili cevap",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1800, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8790/konus",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ metin: $('Tarla Ajanina sor').first().json.ses || 'Şu an cevap veremiyorum, biraz sonra tekrar dene.' }) }}",
+        "options": { "response": { "response": { "responseFormat": "file", "outputPropertyName": "data" } }, "timeout": 30000 }
+      },
+      "id": "b1f0a001-0000-4000-8000-00000000000b",
+      "name": "Sese cevir (Piper)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2020, 320]
+    },
+    {
+      "parameters": {
+        "operation": "sendAudio",
+        "chatId": "={{ $('Soruyu hazirla').first().json.chatId }}",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "additionalFields": { "title": "Tarla Ajanı", "performer": "Tarla Ajanı" }
+      },
+      "id": "b1f0a001-0000-4000-8000-00000000000c",
+      "name": "Sesli cevap",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2240, 320]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.yanit }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "b1f0a001-0000-4000-8000-00000000000d",
+      "name": "Yardim",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [700, 560]
+    }
+  ],
+  "connections": {
+    "Telegram mesaji": { "main": [[{ "node": "Mesaji coz", "type": "main", "index": 0 }]] },
+    "Mesaji coz": { "main": [[{ "node": "Ne geldi", "type": "main", "index": 0 }]] },
+    "Ne geldi": {
+      "main": [
+        [{ "node": "Karsilama", "type": "main", "index": 0 }],
+        [{ "node": "Sesi indir", "type": "main", "index": 0 }],
+        [{ "node": "Soruyu hazirla", "type": "main", "index": 0 }],
+        [{ "node": "Yardim", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sesi indir": { "main": [[{ "node": "Sesi hazirla", "type": "main", "index": 0 }]] },
+    "Sesi hazirla": { "main": [[{ "node": "Sesi yaziya cevir (Whisper)", "type": "main", "index": 0 }]] },
+    "Sesi yaziya cevir (Whisper)": { "main": [[{ "node": "Soruyu hazirla", "type": "main", "index": 0 }]] },
+    "Soruyu hazirla": { "main": [[{ "node": "Tarla Ajanina sor", "type": "main", "index": 0 }]] },
+    "Tarla Ajanina sor": { "main": [[{ "node": "Yazili cevap", "type": "main", "index": 0 }]] },
+    "Yazili cevap": { "main": [[{ "node": "Sese cevir (Piper)", "type": "main", "index": 0 }]] },
+    "Sese cevir (Piper)": { "main": [[{ "node": "Sesli cevap", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

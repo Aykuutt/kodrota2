@@ -7,6 +7,30 @@ import { URUNLER, SULAMA, EKIPMAN, onerilenDonem, varsayilanProfil, profilOku, p
 import { iller, ilceler, mahalleler, yerBul } from './yerler.js'
 import { karoListesi, karoCizgileri, tarlaBul, TARLA_KAYNAK } from './tarlalar.js'
 import { tarlaAnalizi } from './tarlaAnalizi.js'
+import { kodla } from './telegramKodu.js'
+import QRCode from 'qrcode'
+
+// Telegram botunun kullanıcı adı (BotFather'da verilen). Değiştirmek için tarla-site/.env: VITE_TELEGRAM_BOT=...
+const TELEGRAM_BOT = import.meta.env.VITE_TELEGRAM_BOT || 'TarlaAjaniBot'
+
+// ---------- Telegram'a bağla ----------
+function TelegramBagla({ merkez, profil }) {
+  const [qr, setQr] = useState(null)
+  const link = `https://t.me/${TELEGRAM_BOT}?start=${kodla({ lat: merkez[1], lon: merkez[0] }, profil)}`
+  useEffect(() => {
+    QRCode.toDataURL(link, { margin: 1, width: 280 }).then(setQr).catch(() => setQr(null))
+  }, [link])
+  return (
+    <div className="ap-telegram">
+      <div>
+        <b>Tarla Ajanı ile sesli konuş</b>
+        <p>Tarlanı ve profilini Telegram botuna bağla. Sonra sesli mesajla "Bu gece don var mı?" diye sor.</p>
+        <a className="ap-dugme" href={link} target="_blank" rel="noreferrer">Telegram'a bağla</a>
+      </div>
+      {qr && <img src={qr} alt="Telegram bağlantısı için QR kod" />}
+    </div>
+  )
+}
 
 // Çiftçi paneli: 1) haritadan tarlayı seç  2) tarla profili (ürün, dönem, sulama, ekipman)
 // 3) uydu + hava verisi canlı çekilir  4) özet, 4 günlük don takvimi, riskler ve 3D tarla
@@ -314,7 +338,7 @@ function Seslendir({ metin }) {
   return <button className="ap-ses" onClick={tikla}>{konusuyor ? '■ Durdur' : '▶ Sesli dinle'}</button>
 }
 
-function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, onGecmis, sureler }) {
+function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, onGecmis, sureler, merkez }) {
   if (havaHata) return <p className="ap-hata">{havaHata}</p>
   if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
   const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
@@ -352,6 +376,8 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, onGecmis, su
         <span>Geçmiş bir don gecesini bu tarlada dene</span>
         <b>{GECMIS_OLAY.ad} ›</b>
       </button>
+
+      {merkez && <TelegramBagla merkez={merkez} profil={profil} />}
 
       <div className="ap-olcum">
         <div><span>Şu an</span><b>{Math.round(hava.anlik)} °C</b></div>
@@ -550,7 +576,7 @@ export default function CiftciPanel() {
           ust={ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
           geri={{ onClick: () => setDurum('harita'), yazi: '← Başka tarla' }}
           ekSekmeler={[
-            { id: 'ozet', ad: 'Özet', icerik: <OzetPaneli {...ortak} ad={ad} sureler={sahne.sureler} onProfil={() => setProfilAcik(true)} onGecmis={() => setGecmisAcik(true)} /> },
+            { id: 'ozet', ad: 'Özet', icerik: <OzetPaneli {...ortak} ad={ad} sureler={sahne.sureler} merkez={sahne.tarla.merkez} onProfil={() => setProfilAcik(true)} onGecmis={() => setGecmisAcik(true)} /> },
             { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli {...ortak} /> },
           ]}
         />
