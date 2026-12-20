@@ -14,19 +14,30 @@ import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const KOK = join(homedir(), 'tarla-ajani-bot')
 const PIPER_PYTHON = process.env.PIPER_PYTHON || join(KOK, 'piper-venv', 'Scripts', 'python.exe')
 const PIPER_MODEL = process.env.PIPER_MODEL || join(KOK, 'sesler', 'tr_TR-dfki-medium.onnx')
 const PORT = +process.env.SES_PORT || 8790
 const PIPER_PORT = +process.env.PIPER_PORT || 5005
+const WHISPER_PYTHON = process.env.WHISPER_PYTHON || join(KOK, 'whisper-venv', 'Scripts', 'python.exe')
+const WHISPER_PORT = +process.env.WHISPER_PORT || 5006
 const EN_UZUN = 1500 // karakter
+
+// ---- Whisper (ses -> yazı) sunucusu ----
+const whisper = spawn(WHISPER_PYTHON, [fileURLToPath(new URL('yazi_servis.py', import.meta.url))], {
+  windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', WHISPER_PORT: String(WHISPER_PORT) },
+})
+whisper.stdout.on('data', (d) => process.stdout.write(`[whisper] ${d}`))
+whisper.stderr.on('data', (d) => { if (/error|Traceback|hata/i.test(d)) console.error(`[whisper] ${String(d).trim().slice(-300)}`) })
+whisper.on('exit', (kod) => console.error(`[whisper] kapandı (kod ${kod})`))
 
 // ---- Piper sunucusu ----
 const piper = spawn(PIPER_PYTHON, ['-m', 'piper.http_server', '-m', PIPER_MODEL, '--host', '127.0.0.1', '--port', String(PIPER_PORT)], { windowsHide: true })
 piper.stderr.on('data', (d) => { if (/error|Traceback/i.test(d)) console.error(`[piper] ${String(d).trim().slice(-300)}`) })
 piper.on('exit', (kod) => { console.error(`[piper] kapandı (kod ${kod})`); process.exit(1) })
-const kapat = () => { piper.kill(); process.exit(0) }
+const kapat = () => { piper.kill(); whisper.kill(); process.exit(0) }
 process.on('SIGINT', kapat)
 process.on('SIGTERM', kapat)
 
@@ -39,6 +50,39 @@ async function piperHazir() {
     await new Promise((r) => setTimeout(r, 500))
   }
   throw new Error('Piper sunucusu açılmadı.')
+}
+
+// ffmpeg ile bellek içinde dönüştürme
+function ffmpeg(girdi, cikti) {
+  return new Promise((coz, reddet) => {
+    const p = spawn('ffmpeg', ['-loglevel', 'error', '-i', 'pipe:0', ...cikti, 'pipe:1'], { windowsHide: true })
+    const parcalar = []
+    let hata = ''
+    p.stdout.on('data', (d) => parcalar.push(d))
+    p.stderr.on('data', (d) => { hata += d })
+    p.on('error', reddet)
+    p.on('close', (kod) => (kod === 0 ? coz(Buffer.concat(parcalar)) : reddet(new Error(`ffmpeg ${kod}: ${hata.slice(-200)}`))))
+    p.stdin.on('error', () => {})
+    p.stdin.end(girdi)
+  })
+}
+
+// Telegram sesi (ogg/opus) -> 16 kHz mono WAV -> Whisper
+async function yaziya(ses) {
+  const wav = await ffmpeg(ses, ['-ac', '1', '-ar', '16000', '-f', 'wav'])
+  const r = await fetch(`http://127.0.0.1:${WHISPER_PORT}/yaziya`, { method: 'POST', body: wav })
+  if (!r.ok) throw new Error(`Whisper HTTP ${r.status}`)
+  return r.json()
+}
+
+function ikiliOku(req, sinir = 25 * 1024 * 1024) {
+  return new Promise((coz, reddet) => {
+    const parcalar = []
+    let boy = 0
+    req.on('data', (p) => { boy += p.length; if (boy > sinir) reddet(new Error('Ses çok büyük.')); else parcalar.push(p) })
+    req.on('end', () => coz(Buffer.concat(parcalar)))
+    req.on('error', reddet)
+  })
 }
 
 // WAV -> MP3 (ffmpeg, bellek içinde)
@@ -80,6 +124,13 @@ await piperHazir()
 http.createServer(async (req, res) => {
   try {
     if (req.url === '/saglik') return res.end('ok')
+    if (req.url === '/yaziya' && req.method === 'POST') {
+      const t0 = Date.now()
+      const sonuc = await yaziya(await ikiliOku(req))
+      console.log(`[yazı] "${sonuc.text}" (${((Date.now() - t0) / 1000).toFixed(1)} sn)`)
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      return res.end(JSON.stringify(sonuc))
+    }
     if (req.url !== '/konus' || req.method !== 'POST') { res.writeHead(404); return res.end() }
     const { metin } = JSON.parse(await govdeOku(req))
     if (!metin || typeof metin !== 'string') { res.writeHead(400); return res.end('metin gerekli') }
