@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { hesapOku, hesapYaz, varsayilanHesap, aktifTarla, oturumAc, hepsiniSil, donum, alanHesapla } from './hesap.js'
-import { baglantiOku, kurumdanAyril, bulutVar } from './bulut.js'
+import { hesapOku, hesapYaz, varsayilanHesap, aktifTarla, oturumAc, donum, alanHesapla } from './hesap.js'
+import { tumKayitlariSil, SILINEMEDI, bulutVar } from './bulut.js'
 
 // Giriş ekranı: görüntü amaçlı. Şifre yok; bilgiler bu cihazda saklanır.
 // Daha önce tarlasını kaydetmiş çiftçi "Tarlama git" ile doğrudan kendi ekranına gider.
@@ -22,10 +22,7 @@ export default function Giris() {
   const sifirla = async () => {
     if (!confirm('Bu cihazdaki hesap ve tarla kaydı silinsin mi?')) return
     // Kuruma bağlıysa sunucudaki kopyası da silinsin
-    if (baglantiOku()) {
-      try { await kurumdanAyril() } catch (e) { return alert(e.message) }
-    }
-    hepsiniSil()
+    try { if (!(await tumKayitlariSil())) alert(SILINEMEDI) } catch (e) { return alert(e.message) }
     setHesap(null); setTarla(null); setAd('')
   }
   const alan = tarla ? (tarla.alanM2 ?? alanHesapla(tarla.noktalar)) : 0

@@ -56,11 +56,34 @@ export function aktifTarlaSec(i) {
   return l[i]
 }
 export function tarlaSil(i) {
-  const l = tarlalariOku()
-  l.splice(i, 1)
+  const l = tarlalaraKimlikVer()
+  const [silinen] = l.splice(i, 1)
+  // Tarlanın uyarı geçmişi de gider; sahibi bilinmeyen eski kayıtlar kalan tarlaya mal edilmesin
+  yaz('uyariGecmisi', gecmisOku().filter((x) => x.tarla !== silinen?.bulutId).map((x) => (x.tarla ? x : { ...x, tarla: SAHIPSIZ })))
   tarlalariYaz(l)
   const a = +(localStorage.getItem('aktifTarla') || 0)
   localStorage.setItem('aktifTarla', String(Math.max(0, Math.min(a >= i ? a - 1 : a, l.length - 1))))
+}
+
+// Her tarlaya kalıcı bir kimlik ver (bir kez). Sunucudaki satırın ve uyarı geçmişinin anahtarı budur.
+// tarlalariYaz değil: yeniden eşitleme tetiklemesin. Tek tarla varsa kimliksiz eski geçmiş kayıtları onundur.
+export const SAHIPSIZ = 'bilinmiyor'
+const yeniKimlik = () => {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const h = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x, i) => (i === 6 ? (x & 15) | 64 : i === 8 ? (x & 63) | 128 : x).toString(16).padStart(2, '0')).join('')
+  return h.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
+}
+export function tarlalaraKimlikVer() {
+  let l = tarlalariOku()
+  if (l.some((t) => !t.bulutId)) {
+    l = l.map((t) => (t.bulutId ? t : { ...t, bulutId: yeniKimlik() }))
+    yaz('tarlalar', l)
+  }
+  if (l.length === 1) {
+    const g = gecmisOku()
+    if (g.some((x) => !x.tarla)) yaz('uyariGecmisi', g.map((x) => (x.tarla ? x : { ...x, tarla: l[0].bulutId })))
+  }
+  return l
 }
 
 // Sınırı aynı olan kayıtlı tarlaya ek bilgi yaz (ör. uydu analizinin özeti). Hangi tarla açık olursa olsun doğru tarlaya gider.
@@ -110,13 +133,15 @@ export const defterOku = () => oku('tarlaDefteri', [])
 export const defterYaz = (l) => { yaz('tarlaDefteri', l); degisti() }
 
 // ---- Uyarı geçmişi ----
-// Her gün her risk için bir kayıt; aynı gün tekrar hesaplanırsa güncellenir.
+// Her tarla için her gün her riske bir kayıt; aynı gün tekrar hesaplanırsa sadece o tarlanınki güncellenir.
 export const gecmisOku = () => oku('uyariGecmisi', [])
 export function gecmiseEkle(liste) {
   const gun = new Date().toISOString().slice(0, 10)
-  const g = gecmisOku().filter((x) => x.gun !== gun)
-  for (const r of liste) g.push({ gun, risk: r.id, ad: r.ad, seviye: r.seviye, seviyeAdi: r.seviyeAdi, ozet: r.ozet })
-  yaz('uyariGecmisi', g.slice(-240))
+  const tarla = tarlalaraKimlikVer()[aktifIndex()]?.bulutId
+  if (!tarla) return
+  const g = gecmisOku().filter((x) => x.gun !== gun || (x.tarla && x.tarla !== tarla))
+  for (const r of liste) g.push({ tarla, gun, risk: r.id, ad: r.ad, seviye: r.seviye, seviyeAdi: r.seviyeAdi, ozet: r.ozet })
+  yaz('uyariGecmisi', g.slice(-1200))
   degisti()
 }
 export const geriBildirimOku = () => oku('geriBildirimler', [])

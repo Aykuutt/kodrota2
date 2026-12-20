@@ -5,7 +5,7 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 ## Nasıl çalışır?
 1. Kurum `#kurum` sayfasında e-postayla hesap açar ve kurumunu oluşturur. Ona bir davet kodu verilir (ör. `TA-3F9A1C`).
 2. Çiftçi uygulamada **Profil › Kurumum ve mühendisim** sayfasına kodu yazar. Kurumun adını ve paylaşılacak bilgileri görür, onay verir (açık rıza).
-3. Çiftçinin adı, soyadı, telefonu ve tarlaları (sınır, konum, ürün profili) sunucuya yazılır. Tarla ekleyip sildikçe sunucu da güncellenir. Örnek tarla (Burdur) paylaşılmaz.
+3. Çiftçinin adı, soyadı, telefonu, tarlaları (ad, adres, ada/parsel, sınır, konum, ürün profili, uydu özeti), tarla defteri, uyarı geçmişi ve bağladıysa Telegram sohbet numarası sunucuya yazılır. Aynı liste onay ekranında gösterilir (`ProfilPaneli.jsx` PAYLASILAN). Tarla ekleyip sildikçe sunucu da güncellenir. Örnek tarla (Burdur) paylaşılmaz.
 4. Kurum panelinde tarlalar haritada risk rengiyle görünür. Liste en riskliden başlar. Riskler çiftçi panelindeki aynı kurallarla (`risk.js`, Open-Meteo) canlı hesaplanır.
 5. Çiftçi bağlantıyı kaldırınca sunucudaki bütün bilgisi silinir.
 

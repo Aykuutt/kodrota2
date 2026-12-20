@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import { istemci, bulutVar, KURUM_TURU } from './bulut.js'
 import { havaGetir, riskleriHesapla, SEVIYE_ADI, HAVA_KAYNAK } from './risk.js'
 import { URUNLER, SULAMA, EKIPMAN, urunBilgisi, onerilenDonem } from './urunler.js'
-import { donum, alanHesapla, DEFTER_TUR, DEFTER_SIMGE } from './hesap.js'
+import { donum, alanHesapla, adresBul, DEFTER_TUR, DEFTER_SIMGE } from './hesap.js'
 
 // Kurum paneli (#kurum): kooperatif / ziraat odası / firma, davet koduyla bağlanan çiftçilerin
 // gerçek tarlalarını görür. Veri Supabase'den gelir (satır bazlı yetki: sadece kendi çiftçileri);
@@ -208,7 +208,9 @@ function EkibeKatil({ sb, onBitti }) {
 // ---------- Yardımcılar ----------
 const ciftciAdi = (c) => [c?.ad, c?.soyad].filter(Boolean).join(' ') || 'Adı girilmemiş çiftçi'
 const yerAdi = (t) => [t.mahalle, t.ilce, t.il].filter(Boolean).join(', ')
-const tarlaDonum = (t) => donum(t.alan_m2 ?? alanHesapla(t.noktalar))
+const tarlaM2 = (t) => t.alan_m2 ?? alanHesapla(t.noktalar)
+const tarlaDonum = (t) => donum(tarlaM2(t))
+const alanYaz = (t) => `${sayi(tarlaM2(t))} m² (${sayi(tarlaDonum(t), 1)} dönüm)`
 const r1 = (v) => (Math.round(v * 10) / 10).toLocaleString('tr-TR')
 const gunYaz = (t) => new Date(t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })
 
@@ -241,32 +243,36 @@ function onlemAlanlar(bildirim, tarlalar) {
 // ---------- SKA 12 (sorumlu üretim) katkısı ----------
 // Sadece çiftçinin kendi kayıtlarından: günlük risk geçmişi (uyari_gecmisi) ve tarla defteri.
 // Sulama kuralı "yağmur bekleniyor, sulamayı ertele" dediği her yağmur dönemi (art arda günler tek sayılır)
-// bir erteleme sayılır; alan, o çiftçinin sulanan tarlasının gerçek ölçülen alanıdır. Tahmin ya da varsayım yok.
+// çiftçi başına bir erteleme sayılır; alan, o uyarının çıktığı sulanan tarlaların gerçek ölçülen alanıdır.
+// Geçmiş kaydı tarla kimliği taşır; kimliksiz eski kayıt en son güncellenen sulanan tarlaya yazılır. Varsayım yok.
 const SULANAN = new Set(['damla', 'yagmurlama', 'salma'])
 const GUN_MS = 864e5
 function ska12(tarlalar) {
   const yil = new Date(Date.now() - 365 * GUN_MS).toISOString().slice(0, 10)
-  const ciftciler = new Map() // ciftci_id -> { c, tarla } (en son güncellenen sulanan tarla)
+  const ciftciler = new Map() // ciftci_id -> { c, sulanan } (sulanan tarlalar, en son güncellenen önce)
   for (const t of tarlalar) {
     const s = t.profil?.sulama
-    if (!ciftciler.has(t.ciftci_id)) ciftciler.set(t.ciftci_id, { c: t.ciftciler, tarla: null })
+    if (!ciftciler.has(t.ciftci_id)) ciftciler.set(t.ciftci_id, { c: t.ciftciler, sulanan: [] })
     const x = ciftciler.get(t.ciftci_id)
-    if (!x.tarla && SULANAN.has(s) && t.alan_m2) x.tarla = t
+    if (SULANAN.has(s) && t.alan_m2) x.sulanan.push(t)
   }
   let erteleme = 0, alan = 0, ilac = 0, gubre = 0
-  for (const { c, tarla } of ciftciler.values()) {
+  for (const { c, sulanan } of ciftciler.values()) {
     for (const d of c?.defter || []) {
       if (d.tarih < yil) continue
       if (d.tur === 'ilac') ilac++
       else if (d.tur === 'gubre') gubre++
     }
-    if (!tarla) continue
-    const gunler = (c?.uyari_gecmisi || [])
+    if (!sulanan.length) continue
+    const kayitlar = (c?.uyari_gecmisi || [])
       .filter((g) => g.risk === 'sulama' && g.gun >= yil && /yağmur bekleniyor/.test(g.ozet || ''))
+      .map((g) => ({ ...g, tarla: g.tarla || sulanan[0].id }))
+      .filter((g) => sulanan.some((t) => t.id === g.tarla))
+    const gunler = kayitlar
       .map((g) => Date.parse(g.gun)).sort((a, b) => a - b)
     const donem = gunler.filter((g, i) => i === 0 || g - gunler[i - 1] > GUN_MS).length
     erteleme += donem
-    if (donem) alan += tarla.alan_m2
+    for (const t of sulanan) if (kayitlar.some((g) => g.tarla === t.id)) alan += t.alan_m2
   }
   return { erteleme, alan, ilac, gubre }
 }
@@ -297,7 +303,7 @@ function Panel({ sb, kurum, rol, uid, eposta, cikis }) {
     const no = ++yukleme.current
     setHata(null)
     const [t, b, e, n] = await Promise.all([
-      sb.from('tarlalar').select('id, ad, il, ilce, mahalle, noktalar, merkez, alan_m2, profil, uydu, guncellendi, ciftci_id, ciftciler(ad, soyad, telefon, defter, uyari_gecmisi, telegram_chat)').order('guncellendi', { ascending: false }),
+      sb.from('tarlalar').select('*, ciftciler(ad, soyad, telefon, defter, uyari_gecmisi, telegram_chat)').order('guncellendi', { ascending: false }),
       sb.from('baglantilar').select('ciftci_id, muhendis_id, riza_tarihi').eq('kurum_id', kurum.id),
       sb.from('kurum_uyeleri').select('kullanici_id, rol, eposta').eq('kurum_id', kurum.id),
       sb.from('bildirimler').select('*').eq('kurum_id', kurum.id).order('tarih', { ascending: false }).limit(200),
@@ -364,11 +370,23 @@ function Panel({ sb, kurum, rol, uid, eposta, cikis }) {
   }, [tarlalar, riskler, baglantilar])
 
   const s = secili && tarlalar?.find((t) => t.id === secili)
+  // Çiftçinin kaydında adres yoksa tarlanın konumundan bul (sadece bu ekranda; çiftçinin kaydına yazılmaz)
+  const adresEksik = s && !s.il && !s.ilce && !s.adresDurum ? s : null
+  useEffect(() => {
+    if (!adresEksik) return
+    const { id, merkez } = adresEksik
+    const yaz = (x) => setTarlalar((l) => l.map((t) => (t.id === id ? { ...t, ...x } : t)))
+    yaz({ adresDurum: 'araniyor' })
+    adresBul(...merkez).then((a) => yaz({ ...a, adresDurum: a.il || a.ilce ? 'konumdan' : 'yok' })).catch(() => yaz({ adresDurum: 'yok' }))
+  }, [adresEksik?.id])
+  // Tarla ya da sayfa değişince panel baştan görünsün (telefonda önemli: liste aşağı kaydırılmış olur)
+  const yanRef = useRef(null)
+  useEffect(() => { yanRef.current?.scrollTo(0, 0) }, [secili, uyariAcik, sekme])
   const sekmeSec = (x) => { setSekme(x); setSecili(null); setUyariAcik(false) }
 
   let yan
   if (s) {
-    yan = <TarlaDetay sb={sb} t={s} r={riskler[s.id]} ekip={ekip} muhendis={muhendisi[s.ciftci_id]} yonetici={yonetici} onAtandi={yukle} onGeri={() => setSecili(null)} />
+    yan = <TarlaDetay sb={sb} t={s} r={riskler[s.id]} tekTarla={tarlalar.filter((x) => x.ciftci_id === s.ciftci_id).length === 1} ekip={ekip} muhendis={muhendisi[s.ciftci_id]} yonetici={yonetici} onAtandi={yukle} onGeri={() => setSecili(null)} />
   } else if (uyariAcik) {
     yan = <TopluUyari sb={sb} adaylar={riskliTarlalar} riskler={riskler} onKapat={() => setUyariAcik(false)} onGonderildi={yukle} />
   } else if (sekme === 'rapor') {
@@ -416,8 +434,8 @@ function Panel({ sb, kurum, rol, uid, eposta, cikis }) {
 
   return (
     <Kabuk ust={<><span className="kp-ikincil kp-eposta">{eposta} · {yonetici ? 'Yönetici' : 'Mühendis'}</span>{cikis}</>}>
-      <div className="kp-duzen">
-        <aside className="kp-yan">
+      <div className={`kp-duzen${s ? ' detayda' : ''}${!s && (uyariAcik || sekme !== 'tarlalar') ? ' haritasiz' : ''}`}>
+        <aside className="kp-yan" ref={yanRef}>
           <div className="kp-kurum">
             <h1>{kurum.ad}</h1>
             <span className="kp-ikincil">{KURUM_TURU[kurum.tur]}</span>
@@ -531,7 +549,7 @@ function TopluUyari({ sb, adaylar, riskler, onKapat, onGonderildi }) {
 }
 
 // ---------- Tarla detayı ----------
-function TarlaDetay({ sb, t, r, ekip, muhendis, yonetici, onAtandi, onGeri }) {
+function TarlaDetay({ sb, t, r, tekTarla, ekip, muhendis, yonetici, onAtandi, onGeri }) {
   const c = t.ciftciler
   const p = r?.profil || gecerliProfil(t.profil)
   const [atamaHata, setAtamaHata] = useState(null)
@@ -541,14 +559,30 @@ function TarlaDetay({ sb, t, r, ekip, muhendis, yonetici, onAtandi, onGeri }) {
     if (error) return setAtamaHata(error.message)
     onAtandi()
   }
-  const gecmis = [...(c?.uyari_gecmisi || [])].filter((x) => x.seviye !== 'dusuk').reverse().slice(0, 12)
+  // Sadece bu tarlanın uyarıları; tarla kimliği olmayan eski kayıt ancak çiftçinin tek tarlası varsa bunundur
+  const gecmis = (c?.uyari_gecmisi || []).filter((x) => (x.tarla ? x.tarla === t.id : tekTarla) && x.seviye !== 'dusuk').reverse().slice(0, 12)
   const defter = (c?.defter || []).slice(0, 10)
 
   return (
     <div className="kp-detay">
       <button className="kp-metin kp-geri" onClick={onGeri}>‹ Tüm tarlalar</button>
-      <h2 className="kp-bas">{t.ad || 'Tarla'}</h2>
-      <p className="kp-ikincil">{[yerAdi(t), `${sayi(tarlaDonum(t), 1)} dönüm`].filter(Boolean).join(' · ')}</p>
+      <div className="kp-detay-bas">
+        <h2 className="kp-bas">{t.ad || 'Tarla'}</h2>
+        <Rozet r={r} />
+      </div>
+
+      <dl className="kp-bilgi">
+        <dt>Yeri</dt>
+        <dd>{yerAdi(t) || (t.adresDurum === 'araniyor' ? 'Adres bulunuyor…' : 'Adres bulunamadı')}{t.adresDurum === 'konumdan' && <small>Konumdan bulundu · © OpenStreetMap</small>}</dd>
+        <dt>Alanı</dt><dd>{alanYaz(t)}</dd>
+        {t.ada !== undefined && <><dt>Ada / parsel</dt><dd>{t.ada || t.parsel ? `${t.ada || '—'} / ${t.parsel || '—'}` : 'Çiftçi yazmamış'}</dd></>}
+        <dt>Ürün</dt><dd>{urunSatiri(r, t)}</dd>
+        {p && <><dt>Sulama</dt><dd>{SULAMA[p.sulama] || '—'}</dd></>}
+        {p && <><dt>Don ekipmanı</dt><dd>{EKIPMAN[p.ekipman] || '—'}</dd></>}
+        {r?.anlik != null && <><dt>Şu an</dt><dd>{Math.round(r.anlik)} °C</dd></>}
+      </dl>
+      <a className="kp-dugme ikincil kp-genis kp-yol" target="_blank" rel="noreferrer"
+        href={`https://www.google.com/maps/dir/?api=1&destination=${t.merkez[0]},${t.merkez[1]}`}>Yol tarifi al</a>
 
       <div className="kp-kisi">
         <span className="pp-avatar kucuk">{(c?.ad || '?')[0].toLocaleUpperCase('tr-TR')}</span>
@@ -557,10 +591,6 @@ function TarlaDetay({ sb, t, r, ekip, muhendis, yonetici, onAtandi, onGeri }) {
       </div>
 
       <dl className="kp-bilgi">
-        <dt>Ürün</dt><dd>{urunSatiri(r, t)}</dd>
-        {p && <><dt>Sulama</dt><dd>{SULAMA[p.sulama] || '—'}</dd></>}
-        {p && <><dt>Don ekipmanı</dt><dd>{EKIPMAN[p.ekipman] || '—'}</dd></>}
-        {r?.anlik != null && <><dt>Şu an</dt><dd>{Math.round(r.anlik)} °C</dd></>}
         <dt>Mühendis</dt>
         <dd>
           {yonetici ? (
@@ -771,6 +801,26 @@ function Ekip({ kurum, ekip, baglantilar, yonetici, uid }) {
 }
 
 // ---------- Harita ----------
+// Haritadaki yazılar çiftçiden gelir: HTML olarak değil, düz metin olarak eklenir
+const metinKutu = (etiket, sinif, metin) => {
+  const e = document.createElement(etiket)
+  if (sinif) e.className = sinif
+  e.textContent = metin
+  return e
+}
+function haritaOzeti(t, r) {
+  const k = metinKutu('div', 'kp-balon', '')
+  k.append(metinKutu('b', '', `${t.ad || 'Tarla'} · ${ciftciAdi(t.ciftciler)}`))
+  for (const x of [yerAdi(t), alanYaz(t), urunSatiri(r, t)]) if (x) k.append(metinKutu('span', '', x))
+  const o = r?.oncelikli
+  if (o) {
+    const e = metinKutu('em', 'kp-rozet', `${o.ad}: ${o.seviyeAdi || SEVIYE_ADI[o.seviye]}`)
+    e.style.setProperty('--renk', RENK[o.seviye])
+    k.append(e)
+  }
+  return k
+}
+
 function Harita({ tarlalar, riskler, secili, onSec }) {
   const kutu = useRef(null)
   const harita = useRef(null)
@@ -786,7 +836,10 @@ function Harita({ tarlalar, riskler, secili, onSec }) {
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(h)
     katman.current = L.layerGroup().addTo(h)
     harita.current = h
-    return () => h.remove()
+    // Telefonda harita gizlenip açılınca ya da ekran dönünce boyutunu yeniden ölç
+    const g = new ResizeObserver(() => h.invalidateSize())
+    g.observe(kutu.current)
+    return () => { g.disconnect(); h.remove() }
   }, [])
 
   // Tarla sınırları, risk rengiyle
@@ -800,7 +853,7 @@ function Harita({ tarlalar, riskler, secili, onSec }) {
       const p = L.polygon(t.noktalar.map(([lon, lat]) => [lat, lon]), {
         color: t.id === secili ? '#0071e3' : renk, weight: t.id === secili ? 4 : 2, fillColor: renk, fillOpacity: 0.35,
       })
-      p.bindTooltip(`${t.ad || 'Tarla'} · ${ciftciAdi(t.ciftciler)}`)
+      if (t.id !== secili) p.bindTooltip(metinKutu('span', '', `${t.ad || 'Tarla'} · ${ciftciAdi(t.ciftciler)}`))
       p.on('click', () => onSec(t.id))
       p.addTo(g)
       // Uzaktan da görünsün diye merkezde bir nokta
@@ -815,8 +868,19 @@ function Harita({ tarlalar, riskler, secili, onSec }) {
 
   useEffect(() => {
     const p = secili && sekiller.current[secili]
-    if (p) harita.current.fitBounds(p.getBounds(), { padding: [60, 60], maxZoom: 17 })
+    // Üstte, tarla özeti balonuna yer bırak
+    if (p) harita.current.fitBounds(p.getBounds(), { paddingTopLeft: [40, 160], paddingBottomRight: [40, 30], maxZoom: 17 })
   }, [secili])
+
+  // Seçilen tarlanın üstünde kısa özet; risk ya da adres gelince yenilenir
+  const s = tarlalar.find((t) => t.id === secili)
+  useEffect(() => {
+    if (!s) return
+    const b = L.latLngBounds(s.noktalar.map(([lon, lat]) => [lat, lon]))
+    const balon = L.popup({ autoPan: false, closeOnClick: false, autoClose: false, maxWidth: 260 })
+      .setLatLng([b.getNorth(), b.getCenter().lng]).setContent(haritaOzeti(s, riskler[s.id])).openOn(harita.current)
+    return () => { balon.remove() }
+  }, [s, riskler[secili]])
 
   return <div className="kp-harita" ref={kutu} />
 }

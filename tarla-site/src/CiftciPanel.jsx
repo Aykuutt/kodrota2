@@ -10,7 +10,7 @@ import { tarlaAnalizi } from './tarlaAnalizi.js'
 import ProfilPaneli, { basHarfler } from './ProfilPaneli.jsx'
 import {
   hesapOku, hesapYaz, varsayilanHesap, oturumAc, oturumKapat, aktifTarla, aktifTarlaYaz, tarlalariOku,
-  alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum, tarlaSil, tarlayiGuncelle,
+  alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum, tarlaSil, tarlayiGuncelle, adresBul,
 } from './hesap.js'
 import { kodla } from './telegramKodu.js'
 import { esitle, telegramEki } from './bulut.js'
@@ -665,6 +665,8 @@ export default function CiftciPanel() {
   const ad = hesap.ad || ''
   const [tarla, setTarlaS] = useState(aktifTarla)
   const setTarla = (t) => { setTarlaS(t); aktifTarlaYaz(t); setTarlalar(tarlalariOku()) }
+  // Tarlanın bir iki bilgisini değiştir (ad, adres, ürün...): kayıttaki son hale eklenir, gerisi korunur
+  const tarlaDuzelt = (noktalar, ek) => { tarlayiGuncelle(noktalar, ek); setTarlaS(aktifTarla()); setTarlalar(tarlalariOku()) }
   const [tarlalar, setTarlalar] = useState(tarlalariOku) // "Tarlalarım" listesi
   const [ekleModu, setEkleModu] = useState(false) // true: seçilen tarla mevcutun üstüne yazılmaz, listeye eklenir
   const [silinecek, setSilinecek] = useState(null) // silme onayı bekleyen tarlanın sırası
@@ -870,7 +872,9 @@ export default function CiftciPanel() {
     if (aktifSilindi) {
       istek.current++ // yoldaki eski analiz cevabı ekrana gelmesin
       setSahne(null); setHava(null); setAnaliz(null); setSecim(null)
-      setTarlaS(kalan.length ? aktifTarla() : null)
+      const yeni = kalan.length ? aktifTarla() : null
+      setTarlaS(yeni)
+      if (yeni?.profil) { setProfil(yeni.profil); profilYaz(yeni.profil) } // silinen tarlanın ürünü kalana geçmesin
       setEkleModu(kalan.length > 0)
     } else {
       setTarlaS(aktifTarla())
@@ -890,7 +894,7 @@ export default function CiftciPanel() {
     setProfil(p)
     profilYaz(p)
     // Profil o tarlaya da yazılsın: tarlalar arasında geçince her birinin kendi ürünü gelir
-    if (tarla && !ilkProfil) aktifTarlaYaz({ ...aktifTarla(), profil: p })
+    if (tarla && !ilkProfil) tarlaDuzelt(tarla.noktalar, { profil: p })
     setProfilAcik(false)
     if (ilkProfil) { setIlkProfil(false); secimiKaydet(p); setDurum('yukleniyor') }
   }
@@ -898,6 +902,8 @@ export default function CiftciPanel() {
   // Kayıtlı tarla varsa harita ekranını atla, doğrudan çiftçinin kendi ekranını aç
   useEffect(() => {
     oturumAc()
+    // Eski sürümde ürün değişikliği tarlanın kaydından silinebiliyordu: ekrandaki profili kayda geri yaz
+    if (tarla && profilOku() && JSON.stringify(tarla.profil) !== JSON.stringify(profil)) tarlaDuzelt(tarla.noktalar, { profil })
     esitle() // kuruma bağlıysa son hali sunucuya gitsin
     if (!tarla) return
     if (tarla.ornek) { ornekGoster(); return }
@@ -908,6 +914,13 @@ export default function CiftciPanel() {
     veriCek(s)
     setDurum('yukleniyor')
   }, [])
+
+  // İl, ilçe ve mahalle konumdan kendiliğinden dolsun (çiftçi Tarlam sayfasını hiç açmasa da kurum yerini görsün)
+  const adressiz = tarla && !tarla.ornek && !tarla.il && !tarla.ilce && tarla.merkez ? tarla : null
+  useEffect(() => {
+    if (!adressiz) return
+    adresBul(...adressiz.merkez).then((a) => { if (a.il || a.ilce) tarlaDuzelt(adressiz.noktalar, a) }).catch(() => {})
+  }, [adressiz && JSON.stringify(adressiz.noktalar)])
 
   // Her gün her riskin durumunu uyarı geçmişine yaz
   useEffect(() => {
@@ -926,6 +939,7 @@ export default function CiftciPanel() {
     const p = { ...profil, sonSulama: t }
     setProfil(p)
     profilYaz(p)
+    if (tarla) tarlaDuzelt(tarla.noktalar, { profil: p })
   }
 
   const cikis = () => { oturumKapat(); window.location.hash = '#giris' }
@@ -993,7 +1007,7 @@ export default function CiftciPanel() {
             hesap={hesap}
             setHesap={setHesap}
             tarla={tarla}
-            setTarla={setTarla}
+            onTarlaDuzelt={tarlaDuzelt}
             profil={profil}
             onProfil={() => setProfilAcik(true)}
             onTarlaDegistir={() => { setPpAcik(false); setSecim(null); setDurum('harita') }}
