@@ -76,8 +76,26 @@ export async function sahneUret(noktalar) {
   const imgBoyut = { width: Math.max(16, Math.round(genislikM / 10)), height: Math.max(16, Math.round(yukseklikM / 10)) }
   const demBoyut = { width: 96, height: Math.max(16, Math.round((96 * yukseklikM) / genislikM)) }
 
+  // Her aşamanın süresi (saniye): sunumda ve hata ayıklarken nerede zaman harcandığı görünsün
+  const t0 = Date.now()
+  const sureler = {}
+  const sn = (bas) => +((Date.now() - bas) / 1000).toFixed(1)
+
+  // Copernicus istatistiği tarlanın dış kutusunu sayar; kutunun içinde ama tarlanın dışında kalan pikseller
+  // "veri yok" görünür. Düzensiz (gerçek sınırlı) tarlada açık günler bulutlu sanılmasın diye bulutsuz oranı
+  // tarlanın kutudaki payına bölerek düzeltiyoruz. Kare tarlada pay 1'dir, sonuç değişmez.
+  const kutuAlan = (t[2] - t[0]) * (t[3] - t[1])
+  const tarlaAlan = Math.abs(halka.slice(0, -1).reduce((s, [x, y], i) => {
+    const [x2, y2] = halka[i + 1]
+    return s + x * y2 - x2 * y
+  }, 0)) / 2
+  const pay = kutuAlan > 0 ? Math.min(1, Math.max(0.05, tarlaAlan / kutuAlan)) : 1
+
   const { from, to } = aralik(GUN)
-  const seri = (await ndviSerisi(geoBounds(sinir), from, to)).filter((s) => s.acikOran >= MIN_ACIK && s.ortalama !== null)
+  const seri = (await ndviSerisi(geoBounds(sinir), from, to))
+    .map((s) => ({ ...s, acikOran: +Math.min(1, s.acikOran / pay).toFixed(2) }))
+    .filter((s) => s.acikOran >= MIN_ACIK && s.ortalama !== null)
+  sureler.ndviSerisi = sn(t0)
   const secilen = esitSec(seri, EN_FAZLA_TARIH)
 
   const dosyalar = {}
@@ -85,6 +103,7 @@ export async function sahneUret(noktalar) {
   const bozuk = new Set()
 
   // Görüntüler ve yükseklik aynı anda indirilir
+  const t1 = Date.now()
   const demIsi = (async () => {
     try {
       const { veri } = await dem30(sahneBbox, demBoyut)
@@ -93,6 +112,8 @@ export async function sahneUret(noktalar) {
     } catch {
       dosyalar['dem.png'] = await demGoruntu(sb, demBoyut)
       return 'Copernicus DEM GLO-90'
+    } finally {
+      sureler.yukseklik = sn(t1)
     }
   })()
   await havuz(secilen, 4, async (s) => {
@@ -107,7 +128,9 @@ export async function sahneUret(noktalar) {
       bozuk.add(s.tarih) // Copernicus tarafında bozuk sahne: bu tarihi atla
     }
   })
+  sureler.goruntuler = sn(t1)
   const demKaynak = await demIsi
+  sureler.toplam = sn(t0)
   const iyi = secilen.filter((s) => !bozuk.has(s.tarih))
 
   const sahne = {
@@ -120,6 +143,7 @@ export async function sahneUret(noktalar) {
     seri, // tüm açık günlerin NDVI değerleri
     kaynak: kaynakNotu(to.getUTCFullYear()),
     demKaynak,
+    sureler, // { ndviSerisi, goruntuler, yukseklik, toplam } saniye
   }
   return { sahne, dosyalar }
 }
