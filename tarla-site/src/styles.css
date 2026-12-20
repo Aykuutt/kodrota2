@@ -793,6 +793,16 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .ap .uydu-panel.sekmeli .lejant .etiket { color: var(--ap-ikincil); opacity: 1; }
 .ap .uydu-panel.sekmeli .hata { color: #d70015; }
 
+/* Sonuç ekranı: normal uygulamalar gibi sabit yan panel; sekme değişince boyu ve düğmeler kaymaz */
+.ap .uydu-panel.sekmeli { bottom: 16px; scrollbar-gutter: stable; background: rgba(255, 255, 255, 0.95); }
+.ap .kaynak {
+  left: calc(50% + 188px); max-width: calc(100vw - 420px); bottom: 16px;
+  padding: 7px 14px; border-radius: 12px; color: #3a3a3c; opacity: 1;
+  background: rgba(255, 255, 255, 0.82); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.ap .kaynak .lisans { color: #6e6e73; }
+
 @media (max-width: 700px) {
   .giris-kartlar { grid-template-columns: 1fr; }
   .giris-ic { margin-top: 4vh; }
@@ -801,6 +811,7 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
     top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 58vh;
     padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0;
   }
+  .ap .uydu-panel.sekmeli { height: 58vh; }
   .ap .geri { top: 12px; right: 12px; }
   .ap .kaynak { display: none; }
   .leaflet-bottom.leaflet-right { bottom: 58vh; }
@@ -1064,6 +1075,45 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .ap-tarla-satir.sil-onay small { white-space: normal; }
 .ap-sil-evet { padding: 7px 14px; border: 0; border-radius: 9px; cursor: pointer; background: var(--ap-kirmizi); color: #fff; font: inherit; font-weight: 600; font-size: 0.88rem; }
 .ap-tarla-simge { font-size: 1.2rem; }
+
+/* ================= Tarla seçme çekmecesi ================= */
+.cekmece-tutamac { display: none; }
+.cekmece-kucult {
+  position: absolute; top: 14px; right: 14px; padding: 5px 10px; border: 0; border-radius: 999px; cursor: pointer;
+  background: rgba(118, 118, 128, 0.12); color: var(--ap-yazi); font: inherit; font-size: 0.78rem; font-weight: 600;
+}
+.cekmece-ozet { display: grid; gap: 10px; }
+.cekmece-ozet-yazi {
+  display: grid; gap: 2px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer;
+  color: var(--ap-yazi); font: inherit; padding-right: 90px;
+}
+.cekmece-ozet-yazi b { font-size: 1.1rem; letter-spacing: -0.01em; }
+.cekmece-ozet-yazi span { font-size: 0.85rem; color: var(--ap-ikincil); }
+.cekmece-ozet .ap-dugme { margin: 0; }
+.ciftci-panel.cekmece.kucuk { width: 320px; }
+
+@media (max-width: 700px) {
+  .cekmece-kucult { display: none; }
+  .ciftci-panel.cekmece { padding-top: 0; transition: max-height 0.28s ease, height 0.28s ease; }
+  .ciftci-panel.cekmece.suruklu { transition: none; }
+  .ciftci-panel.cekmece.kucuk { width: auto; }
+  .ciftci-panel.cekmece.tam { height: calc(100vh - 64px); max-height: calc(100vh - 64px); }
+  .cekmece-tutamac {
+    display: block; position: sticky; top: 0; z-index: 2; width: calc(100% + 32px); margin: 0 -16px 6px;
+    padding: 10px 0 10px; border: 0; background: inherit; cursor: grab; touch-action: none;
+  }
+  .cekmece-tutamac span { display: block; width: 40px; height: 5px; margin: 0 auto; border-radius: 3px; background: #c7c7cc; }
+  .cekmece-ozet-yazi { padding-right: 0; }
+  .ciftci:has(.cekmece.kucuk) .leaflet-bottom.leaflet-right { bottom: 150px; }
+  .ciftci:has(.cekmece.tam) .leaflet-bottom.leaflet-right { bottom: calc(100vh - 64px); }
+  .ciftci:has(.cekmece.tam) .leaflet-control-zoom { display: none; }
+}
+.ap .uydu { background: #f5f5f7; }
+.ap-bilgi-kutu { margin: 0; padding: 12px 14px; border-radius: 12px; background: rgba(118, 118, 128, 0.1); color: #3a3a3c; font-size: 0.9rem; line-height: 1.45; }
+@media (max-width: 700px) {
+  .ap .uydu-panel.sekmeli { padding-top: 0; transition: height 0.28s ease; }
+  .ap .uydu-panel.sekmeli.kucuk { height: 168px; overflow: hidden; }
+}
 
 /* Profil paneli: Kurumum (davet kodu, rıza, bağlantı) */
 .pp-hata { color: var(--ap-kirmizi); }

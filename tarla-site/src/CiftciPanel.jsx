@@ -612,6 +612,51 @@ function RiskPaneli({ hava, havaHata, profil, analiz, acik }) {
   )
 }
 
+// ---------- Çekmece: telefonda aşağı çekilen panel, bilgisayarda küçültülen kart ----------
+const mobilMi = () => window.matchMedia('(max-width: 700px)').matches
+function Cekmece({ hal, setHal, ozet, children }) {
+  const ref = useRef(null)
+  const bas = useRef(null)
+  const [boy, setBoy] = useState(null) // sürüklerken piksel boy
+  const indir = (e) => {
+    bas.current = { y: e.clientY, boy: ref.current.offsetHeight, oynadi: false }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const oynat = (e) => {
+    const b = bas.current
+    if (!b) return
+    const dy = e.clientY - b.y
+    if (Math.abs(dy) > 5) b.oynadi = true
+    if (b.oynadi) setBoy(Math.max(96, Math.min(window.innerHeight - 64, b.boy - dy)))
+  }
+  const birak = () => {
+    const b = bas.current
+    bas.current = null
+    if (!b) return
+    if (!b.oynadi) { setHal(hal === 'kucuk' ? 'orta' : 'kucuk'); return } // dokununca aç/kapat
+    const vh = window.innerHeight
+    const son = boy ?? b.boy
+    const hedef = [['kucuk', 150], ['orta', vh * 0.58], ['tam', vh - 64]]
+      .reduce((en, h) => (Math.abs(h[1] - son) < Math.abs(en[1] - son) ? h : en))
+    setBoy(null)
+    setHal(hedef[0])
+  }
+  const kucuk = hal === 'kucuk' && boy == null
+  return (
+    <div ref={ref} className={`ciftci-panel cekmece ${hal}${boy != null ? ' suruklu' : ''}`}
+      style={boy != null ? { height: boy, maxHeight: 'none' } : undefined}>
+      <button className="cekmece-tutamac" aria-label={kucuk ? 'Paneli aç' : 'Haritayı büyüt'}
+        onPointerDown={indir} onPointerMove={oynat} onPointerUp={birak} onPointerCancel={birak}>
+        <span />
+      </button>
+      <button className="cekmece-kucult" onClick={() => setHal(kucuk ? 'orta' : 'kucuk')}>
+        {kucuk ? 'Genişlet ▾' : 'Küçült ▴'}
+      </button>
+      {kucuk ? ozet : children}
+    </div>
+  )
+}
+
 // ---------- Ana bileşen ----------
 export default function CiftciPanel() {
   const [hesap, setHesapS] = useState(() => hesapOku() || { ...varsayilanHesap(), ad: sessionStorage.getItem('ciftciAdi') || '' })
@@ -634,6 +679,7 @@ export default function CiftciPanel() {
   const [ilkProfil, setIlkProfil] = useState(false)
   const [profil, setProfil] = useState(() => profilOku() || varsayilanProfil())
   const [mod, setMod] = useState('dokun')
+  const [cekmece, setCekmece] = useState('orta') // kucuk | orta | tam
   const tarlaIstek = useRef(0)
   const [secim, setSecim] = useState(null)
   const [bilgi, setBilgi] = useState('')
@@ -671,6 +717,16 @@ export default function CiftciPanel() {
       if (no !== tarlaIstek.current) return
       setSecim(t)
       setBilgi(t ? '' : 'Burada kayıtlı tarla sınırı yok. "Sınırını çiz" ile kendin çizebilirsin.')
+      if (t) {
+        // Seçilen tarlaya yaklaş: çiftçi doğru tarla mı, net görsün. Panel küçülür, "Analiz et" altta kalır.
+        const mobil = mobilMi()
+        if (mobil) setCekmece('kucuk')
+        haritaRef.current?.fitBounds(t.noktalar.map(([x, y]) => [y, x]), {
+          paddingTopLeft: mobil ? [24, 80] : [400, 60],
+          paddingBottomRight: mobil ? [24, 200] : [60, 60],
+          maxZoom: 18,
+        })
+      }
     } catch {
       if (no === tarlaIstek.current) setBilgi('Tarla sınırları alınamadı. Tekrar dokun ya da sınırını çiz.')
     }
@@ -688,6 +744,7 @@ export default function CiftciPanel() {
       if (!yer) return setBilgi('Haritada bulunamadı. Haritadan kendin yaklaşabilirsin.')
       setBilgi(koy ? '' : 'Köy haritada bulunamadı, ilçeye geldik. Tarlana doğru yaklaş.')
       git(...yer, koy ? TARLA_ZUMU : 12)
+      if (koy && mahalle && mobilMi()) setCekmece('kucuk') // köy bulundu: tarlalar görünsün diye panel küçülür
     } catch {
       if (no === tarlaIstek.current) setBilgi('Arama yapılamadı. Biraz sonra tekrar dene.')
     }
@@ -886,6 +943,15 @@ export default function CiftciPanel() {
     />
   )
 
+  // Telefonda haritayı kaydırmaya başlayınca panel kendiliğinden küçülür (harita uygulamaları gibi)
+  useEffect(() => {
+    const h = haritaRef.current
+    if (!h || durum === 'sonuc') return
+    const kucult = () => { if (mobilMi()) setCekmece('kucuk') }
+    h.on('dragstart', kucult)
+    return () => { h.off('dragstart', kucult) }
+  }, [durum])
+
   if (durum === 'sonuc' && sahne) {
     const ortak = { hava, havaHata, profil, analiz }
     return (
@@ -902,6 +968,7 @@ export default function CiftciPanel() {
           urun={{ urun: profil.urun, donem: profil.donem, ad: profil.urunAdi, tur: urunBilgisi(profil).tur }}
           ust={sahne.ornek ? `${ad ? `Merhaba ${ad} · ` : ''}Örnek tarla` : ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
           geri={null}
+          baslik={sahne.ornek ? null : tarla?.ad || (tarla?.mahalle ? `${tarla.mahalle} tarlası` : 'Tarlam')}
           sekmeIstek={sekmeIstek}
           ekSekmeler={[
             {
@@ -934,6 +1001,24 @@ export default function CiftciPanel() {
     )
   }
 
+  const secimDonum = secim && hazir ? (secim.m2 ?? alanHesapla(secim.noktalar)) / 1000 : null
+  const cekmeceOzet = (
+    <div className="cekmece-ozet">
+      <button className="cekmece-ozet-yazi" onClick={() => setCekmece('orta')}>
+        <b>{secimDonum != null ? `${secimDonum.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} dönüm seçildi` : ekleModu ? 'Yeni tarla ekle' : 'Tarlanı seç'}</b>
+        <span>
+          {bilgi ? bilgi
+            : secimDonum != null ? 'Doğru tarla mı? Doğruysa analiz et.'
+            : mod === 'dokun' ? 'Haritada yaklaş, tarlana dokun'
+            : `Tarlanın köşelerine dokun (${secim?.noktalar.length || 0} köşe)`}
+        </span>
+      </button>
+      <button className="ap-dugme" disabled={!hazir} onClick={analizEt}>
+        {hazir ? 'Tarlamı analiz et' : 'Önce tarlanı seç'}
+      </button>
+    </div>
+  )
+
   return (
     <div className="ciftci ap">
       <Harita gorunum={gorunum} haritaRef={haritaRef} secim={secim} onTikla={haritaTikla} sinirlar={mod === 'dokun'}
@@ -942,7 +1027,7 @@ export default function CiftciPanel() {
         ? <button className="geri" onClick={() => { setEkleModu(false); setDurum('sonuc') }}>‹ Tarlama dön</button>
         : <a className="geri" href="#giris" onClick={() => oturumKapat()}>← Çıkış</a>}
 
-      <div className="ciftci-panel">
+      <Cekmece hal={cekmece} setHal={setCekmece} ozet={cekmeceOzet}>
         <span className="ap-ust">{ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}</span>
 
         {tarlalar.length > 0 && (ekleModu || tarlalar.length > 1) && (
@@ -1017,7 +1102,7 @@ export default function CiftciPanel() {
           <span>{urunBilgisi(profil).ad} · {urunBilgisi(profil).donemler[profil.donem].ad}</span>
           <b>Profil ›</b>
         </button>
-      </div>
+      </Cekmece>
 
       {durum === 'yukleniyor' && (
         <div className="ap-perde ortala">
