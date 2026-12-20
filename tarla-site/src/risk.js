@@ -1,6 +1,10 @@
-// Canlı hava verisi (Open-Meteo) ve açıklanabilir risk kuralları.
-// Her risk kararını hangi veriye dayanarak verdiğini "nedenler" listesinde söyler.
+// Canlı hava verisi (Open-Meteo) ve açıklanabilir, çiftçiye özel risk kuralları.
+// Her karar; ürün ve dönem (profil), tarlanın arazisi (çukur mu, rakım) ve o koordinatın hava verisine dayanır,
+// ve hangi veriye dayandığını "nedenler" listesinde söyler.
 // Open-Meteo: ücretsiz, hesapsız, ticari olmayan kullanım. Kaynak gösterilmeli (CC BY 4.0).
+
+import { URUNLER, PASIF, EKIPMAN, SULAMA } from './urunler.js'
+import { YON_ADI } from './tarlaAnalizi.js'
 
 export const HAVA_KAYNAK = 'Hava verisi: Open-Meteo.com (CC BY 4.0)'
 
@@ -9,12 +13,12 @@ const ALANLAR = [
   'precipitation', 'precipitation_probability', 'soil_moisture_3_to_9cm', 'et0_fao_evapotranspiration',
 ]
 
-// Saatlik veri: son 2 gün + önümüzdeki 3 gün, tarlanın yerel saatiyle.
+// Saatlik veri: son 2 gün + önümüzdeki 5 gün, tarlanın yerel saatiyle.
 export async function havaGetir(lat, lon) {
   const url = new URL('https://api.open-meteo.com/v1/forecast')
   url.search = new URLSearchParams({
     latitude: lat, longitude: lon, hourly: ALANLAR.join(','), current: 'temperature_2m',
-    past_days: 2, forecast_days: 3, timezone: 'auto',
+    past_days: 2, forecast_days: 5, timezone: 'auto',
   })
   const res = await fetch(url)
   if (!res.ok) throw new Error(`Hava verisi alınamadı (HTTP ${res.status}).`)
@@ -34,11 +38,13 @@ export async function havaGetir(lat, lon) {
   const simdiSaat = j.current.time.slice(0, 13) + ':00'
   let simdi = saatler.findIndex((s) => s.t === simdiSaat)
   if (simdi < 0) simdi = 48
-  return { saatler, simdi, anlik: j.current.temperature_2m }
+  return { saatler, simdi, anlik: j.current.temperature_2m, rakim: j.elevation }
 }
 
 // ---- Yardımcılar ----
 const GUNLER = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi']
+const GUN_KISA = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt']
+const gunOf = (t) => new Date(t.slice(0, 10) + 'T12:00:00').getDay()
 function ne(t, simdiT) {
   // "bu gece 03:00", "yarın 14:00", "Perşembe 09:00"
   const g = (x) => x.slice(0, 10)
@@ -48,65 +54,154 @@ function ne(t, simdiT) {
   if (fark === 0) return `${h >= 18 ? 'bu akşam' : h < 7 ? 'bu gece' : 'bugün'} ${saat}`
   if (fark === 1 && h < 7) return `bu gece ${saat}`
   if (fark === 1) return `yarın ${saat}`
-  return `${GUNLER[new Date(g(t) + 'T12:00:00').getDay()]} ${saat}`
+  return `${GUNLER[gunOf(t)]} ${saat}`
 }
 const top = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0)
-const r1 = (v) => Math.round(v * 10) / 10
+const r1 = (v) => (Math.round(v * 10) / 10).toLocaleString('tr-TR')
+const derece = (v) => `${r1(v)} °C`
+const r2 = (v) => v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// ---- Kurallar ----
-// seviye: 'yuksek' | 'orta' | 'dusuk'
+// seviye: 'kritik' > 'yuksek' > 'orta' > 'dusuk'
+export const SEVIYE_ADI = { kritik: 'Çok yüksek', yuksek: 'Yüksek', orta: 'Dikkat', dusuk: 'Düşük' }
+const SIRA = { kritik: 0, yuksek: 1, orta: 2, dusuk: 3 }
 
-function don({ saatler, simdi }) {
-  const ileri = saatler.slice(simdi, simdi + 48)
-  const enSoguk = ileri.reduce((a, b) => (b.sicaklik < a.sicaklik ? b : a), ileri[0])
-  const acik = enSoguk.bulut < 30
-  const sakin = enSoguk.ruzgar < 8
-  const nedenler = [`En düşük sıcaklık ${ne(enSoguk.t, saatler[simdi].t)}: ${r1(enSoguk.sicaklik)} °C`]
-  if (acik) nedenler.push(`Gökyüzü açık (bulut %${enSoguk.bulut}): toprak ısısını hızlı kaybeder`)
-  else nedenler.push(`Bulutlu (bulut %${enSoguk.bulut}): bulut, ısı kaybını yavaşlatır`)
-  if (sakin) nedenler.push(`Rüzgâr zayıf (${r1(enSoguk.ruzgar)} km/s): soğuk hava yere çöker`)
-  else nedenler.push(`Rüzgâr ${r1(enSoguk.ruzgar)} km/s: havayı karıştırır, don ihtimalini azaltır`)
+// ---- Don (MGM yöntemi: dönemin kritik eşiğiyle karşılaştırma, 4 gün) ----
 
-  let seviye = 'dusuk'
-  if (enSoguk.sicaklik <= -2) seviye = 'yuksek'
-  else if (enSoguk.sicaklik <= 0.5) seviye = acik && sakin ? 'yuksek' : 'orta'
-  else if (enSoguk.sicaklik <= 2.5 && acik && sakin) seviye = 'orta' // açık ve sakin gecede yer, havadan soğuk olur
+// Bugünden başlayarak her gün için en düşük sıcaklık ve o saatteki gökyüzü/rüzgâr
+function gunlukEnDusuk(saatler, simdi, gunSayisi = 4) {
+  const gunler = []
+  for (let k = simdi; k < saatler.length; k++) {
+    const s = saatler[k]
+    const tarih = s.t.slice(0, 10)
+    let g = gunler.at(-1)
+    if (!g || g.tarih !== tarih) {
+      if (gunler.length === gunSayisi) break
+      g = { tarih, en: s }
+      gunler.push(g)
+    } else if (s.sicaklik < g.en.sicaklik) g.en = s
+  }
+  return gunler
+}
 
-  const ozet = {
-    yuksek: `${ne(enSoguk.t, saatler[simdi].t)} civarı ${r1(enSoguk.sicaklik)} °C bekleniyor. Don riski yüksek: hassas bitkileri örtmeyi ve önlem almayı düşün.`,
-    orta: `${ne(enSoguk.t, saatler[simdi].t)} civarı ${r1(enSoguk.sicaklik)} °C bekleniyor. Hafif don olabilir, alçak yerleri takip et.`,
-    dusuk: `Önümüzdeki 48 saatte don beklenmiyor. En düşük ${r1(enSoguk.sicaklik)} °C.`,
-  }[seviye]
-  return {
-    id: 'don', ad: 'Don', seviye, ozet, nedenler,
-    not: 'Dona dayanıklılık ürüne ve döneme göre değişir: kışın uykudaki ağaçlar soğuğa dayanır, çiçek ve tomurcuk dönemi hassastır.',
+function donSeviyesi(etkin, d) {
+  if (d.t10 == null) return 'dusuk'
+  const t90 = d.t90 ?? d.t10 - 3
+  if (etkin <= t90) return 'kritik'
+  if (etkin <= d.t10) return 'yuksek'
+  if (etkin <= d.t10 + 2) return 'orta'
+  return 'dusuk'
+}
+
+function ekipmanTavsiyesi(ekipman, en, simdiT, radyasyon) {
+  const baslangic = ne(en.t, simdiT)
+  switch (ekipman) {
+    case 'yagmurlama':
+      return `Sıcaklık 0 °C'ye inmeden üstten yağmurlamayı aç ve sıcaklık yeniden 0 °C'nin üstüne çıkıp buz eriyene kadar kapatma (en soğuk an: ${baslangic}).`
+    case 'ruzgar':
+      return radyasyon
+        ? `Gece açık ve rüzgârsız: rüzgâr makinesini sıcaklık eşiğe yaklaşmadan çalıştır; üstteki ılık havayı aşağı indirir (en soğuk an: ${baslangic}).`
+        : `Rüzgârlı/bulutlu soğukta rüzgâr makinesinin etkisi azdır; örtü veya yağmurlama gibi ek önlem düşün (en soğuk an: ${baslangic}).`
+    case 'ortu':
+      return 'Örtüyü akşam güneş batmadan ser; toprağın gündüz biriktirdiği ısıyı korur. Sabah sıcaklık yükselince kaldır.'
+    default:
+      return 'Akşamdan tarlayı sula (nemli toprak daha çok ısı tutar), mümkünse hassas bitkileri ört ve en soğuk saatlerde tarlayı takip et.'
   }
 }
 
-function hastalik({ saatler, simdi }) {
+function don(hava, profil, analiz) {
+  const urun = URUNLER[profil.urun]
+  const d = urun.donemler[profil.donem]
+  const { saatler, simdi } = hava
+  const simdiT = saatler[simdi].t
+  const cukur = analiz?.arazi?.cukur
+
+  const gunler = gunlukEnDusuk(saatler, simdi).map((g) => {
+    const radyasyon = g.en.bulut < 30 && g.en.ruzgar < 8
+    // Açık ve rüzgârsız gecede bitki seviyesi 2 m'deki ölçümden daha soğuktur; çukurda soğuk hava birikir.
+    const etkin = g.en.sicaklik - (radyasyon ? 1.5 : 0) - (cukur ? 1 : 0)
+    return { ...g, radyasyon, etkin, seviye: donSeviyesi(etkin, d), kisa: GUN_KISA[gunOf(g.tarih)] }
+  })
+  gunler.forEach((g, k) => { g.etiket = k === 0 ? 'Bugün' : k === 1 ? 'Yarın' : g.kisa })
+
+  const enKotu = [...gunler].sort((a, b) => SIRA[a.seviye] - SIRA[b.seviye] || a.etkin - b.etkin)[0]
+  const en = enKotu.en
+  const seviye = enKotu.seviye
+  const nedenler = []
+
+  if (d.t10 == null) {
+    return {
+      id: 'don', ad: 'Don', seviye: 'dusuk', gunler,
+      ozet: `${urun.ad} tarlan şu an boş görünüyor (${d.ad}); dondan zarar görecek bitki yok. 4 gün içinde en düşük ${derece(en.sicaklik)}.`,
+      nedenler: [`4 gün içinde en düşük sıcaklık ${ne(en.t, simdiT)}: ${derece(en.sicaklik)}`],
+    }
+  }
+
+  nedenler.push(`${urun.ad}, ${d.ad.toLocaleLowerCase('tr-TR')} döneminde: ${derece(d.t10)} ve altında zarar başlar${d.t90 != null ? `, ${derece(d.t90)} ve altında ağır zarar` : ''}`)
+  nedenler.push(`En soğuk an ${ne(en.t, simdiT)}: hava ${derece(en.sicaklik)}`)
+  if (enKotu.radyasyon) nedenler.push(`O saatte gökyüzü açık (bulut %${en.bulut}) ve rüzgâr zayıf (${r1(en.ruzgar)} km/s): bitki seviyesi yaklaşık 1,5 °C daha soğuk olur`)
+  else nedenler.push(`O saatte bulut %${en.bulut}, rüzgâr ${r1(en.ruzgar)} km/s: ısı kaybı yavaş, bitki seviyesi havaya yakın`)
+  if (cukur) nedenler.push(`Tarlan çevresinden ${r1(Math.abs(analiz.arazi.fark))} m aşağıda (çukur): soğuk hava burada birikir, yaklaşık 1 °C ekledik`)
+  else if (analiz?.arazi?.yuksekte) nedenler.push(`Tarlan çevresinden ${r1(analiz.arazi.fark)} m yukarıda: soğuk hava aşağı akar, bu iyi bir şey`)
+  nedenler.push(`Tahmini bitki seviyesi sıcaklığı: ${derece(enKotu.etkin)}`)
+
+  let ozet
+  if (seviye === 'kritik' || seviye === 'yuksek') {
+    ozet = `${ne(en.t, simdiT)} civarı ${derece(en.sicaklik)} bekleniyor; bitki seviyesinde ${derece(enKotu.etkin)}. ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşik ${derece(d.t10)}: ${seviye === 'kritik' ? 'ağır zarar riski var.' : 'zarar riski var.'} ${ekipmanTavsiyesi(profil.ekipman, en, simdiT, enKotu.radyasyon)}`
+  } else if (seviye === 'orta') {
+    ozet = `${ne(en.t, simdiT)} civarı ${derece(en.sicaklik)} bekleniyor; ${urun.ad.toLocaleLowerCase('tr-TR')} için kritik eşik ${derece(d.t10)}'ye yakın. O gece tarlayı takip et${profil.ekipman !== 'yok' ? `, ${EKIPMAN[profil.ekipman].toLocaleLowerCase('tr-TR')} hazır olsun` : ''}.`
+  } else {
+    const pay = enKotu.etkin - d.t10
+    ozet = PASIF.has(profil.donem)
+      ? `${urun.ad} şu an ${d.ad.toLocaleLowerCase('tr-TR')} döneminde ve ${derece(d.t10)}'ye kadar dayanır. 4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiket.toLocaleLowerCase('tr-TR')}); don riski yok.`
+      : `4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiket.toLocaleLowerCase('tr-TR')}). ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşiğin ${r1(pay)} °C üstünde; don riski yok.`
+  }
+  return { id: 'don', ad: 'Don', seviye, ozet, nedenler, gunler, kaynak: d.kaynak || urun.kaynak }
+}
+
+// ---- Hastalık ----
+const HASTALIK = {
+  elma: { ad: 'karaleke', min: 6, max: 24, orta: 9, yuksek: 14 },
+  kiraz: { ad: 'monilya (çiçek ve meyve çürüklüğü)', min: 10, max: 25, orta: 8, yuksek: 14 },
+  zeytin: { ad: 'halkalı leke', min: 10, max: 20, orta: 10, yuksek: 18 },
+  yonca: { ad: 'yaprak lekesi hastalıkları', min: 10, max: 25, orta: 10, yuksek: 18 },
+  pancar: { ad: 'Cercospora yaprak lekesi', min: 20, max: 32, orta: 8, yuksek: 14 },
+}
+
+function hastalik({ saatler, simdi }, profil) {
+  const urun = URUNLER[profil.urun]
+  const d = urun.donemler[profil.donem]
+  const h = HASTALIK[profil.urun]
   const pencere = saatler.slice(Math.max(0, simdi - 48), simdi + 24)
   const nemli = pencere.filter((s) => s.nem >= 90)
-  const uygun = nemli.filter((s) => s.sicaklik >= 10 && s.sicaklik <= 25)
+  const uygun = nemli.filter((s) => s.sicaklik >= h.min && s.sicaklik <= h.max)
   const ortSic = top(pencere, (s) => s.sicaklik) / pencere.length
   const nedenler = [
-    `Son 48 saat + yarın: ${nemli.length} saat boyunca nem %90 ve üstü`,
-    `Bunların ${uygun.length} saati mantar için uygun sıcaklıkta (10–25 °C)`,
-    `Ortalama sıcaklık ${r1(ortSic)} °C`,
+    `Son 48 saat + yarın: ${nemli.length} saat boyunca nem %90 ve üstü (yaprak ıslaklığı belirtisi)`,
+    `Bunların ${uygun.length} saati ${h.ad} için uygun sıcaklıkta (${h.min}–${h.max} °C)`,
+    `Ortalama sıcaklık ${derece(ortSic)}`,
   ]
+  if (PASIF.has(profil.donem)) {
+    return {
+      id: 'hastalik', ad: 'Hastalık', seviye: 'dusuk', nedenler,
+      ozet: `${urun.ad} ${d.ad.toLocaleLowerCase('tr-TR')} döneminde; yaprak ve çiçek olmadığı için ${h.ad} riski düşük.${nemli.length >= 12 ? ` Yine de son günlerde ${nemli.length} saat nem %90'ın üstündeydi; hava ısınıp bitki uyanınca risk hızla artar.` : ''}`,
+    }
+  }
   let seviye = 'dusuk'
-  if (uygun.length >= 10) seviye = 'yuksek'
-  else if (uygun.length >= 5) seviye = 'orta'
+  if (uygun.length >= h.yuksek) seviye = 'yuksek'
+  else if (uygun.length >= h.orta) seviye = 'orta'
   const ozet = {
-    yuksek: 'Uzun süre nemli ve ılık: mantar hastalığı riski yüksek. Yaprakları kontrol et, gerekirse ziraat mühendisine danış.',
-    orta: 'Nemli saatler artıyor: mantar hastalığı için orta risk. Yaprakları gözden geçir.',
-    dusuk: ortSic < 10
-      ? 'Hava soğuk: mantar hastalıkları bu sıcaklıkta yavaş gelişir. Risk düşük.'
-      : 'Nem uzun sürmüyor: hastalık riski düşük.',
+    yuksek: `${uygun.length} saat boyunca nemli ve ${h.min}–${h.max} °C arası: ${h.ad} için uygun koşullar oluştu. Yaprakları kontrol et, ilaçlama için ziraat mühendisine danış.`,
+    orta: `${uygun.length} saat boyunca nemli ve ılık: ${h.ad} için koşullar oluşmaya başladı. Önümüzdeki günlerde yaprakları gözden geçir.`,
+    dusuk: ortSic < h.min
+      ? `Ortalama ${derece(ortSic)}: ${h.ad} bu sıcaklıkta yavaş gelişir. ${nemli.length} saat yüksek nem var ama risk düşük.`
+      : `Nemli saatler kısa (${uygun.length} saat): ${h.ad} riski düşük.`,
   }[seviye]
   return { id: 'hastalik', ad: 'Hastalık', seviye, ozet, nedenler }
 }
 
-function yagmur({ saatler, simdi }) {
+// ---- Yağmur ----
+function yagmur({ saatler, simdi }, profil) {
+  const urun = URUNLER[profil.urun]
   const ileri = saatler.slice(simdi, simdi + 48)
   const toplam = top(ileri, (s) => s.yagis)
   const ilk = ileri.find((s) => s.yagis >= 0.2)
@@ -115,49 +210,107 @@ function yagmur({ saatler, simdi }) {
     nedenler.push(`Yağış ${ne(ilk.t, saatler[simdi].t)} civarı başlıyor`)
     if (ilk.yagisOlasilik != null) nedenler.push(`O saatte yağış olasılığı %${ilk.yagisOlasilik}`)
   }
+  // Bu ürün ve dönemde yağmurun neyi etkileyeceği
+  const is = {
+    hasat: 'hasat', meyve: 'ilaçlama ve hasat', tutum: 'ilaçlama', cicek: 'ilaçlama', pembe: 'ilaçlama', uyanma: 'ilaçlama',
+    buyume: 'biçim ve kurutma', surgun: 'ilaçlama', gelisme: 'ilaçlama', fide: 'ilaçlama',
+  }[profil.donem] || 'kış ilaçlaması ve bahçe işleri'
   let seviye = 'dusuk'
   const saatSonra = ilk ? ileri.indexOf(ilk) : Infinity
   if (ilk && (toplam >= 5 || saatSonra <= 12)) seviye = 'yuksek'
   else if (ilk) seviye = 'orta'
   const ozet = ilk
-    ? `${ne(ilk.t, saatler[simdi].t)} civarı yağmur başlıyor (48 saatte ${r1(toplam)} mm). İlaçlamayı yağmurdan önce bitir ya da ertele; hasat varsa ona göre planla.`
-    : 'Önümüzdeki 48 saatte yağış beklenmiyor: ilaçlama ve hasat için uygun.'
-  return { id: 'yagmur', ad: 'Yağmur', seviye, ozet, nedenler }
+    ? `${ne(ilk.t, saatler[simdi].t)} civarı yağmur başlıyor (48 saatte ${r1(toplam)} mm). ${is[0].toLocaleUpperCase('tr-TR') + is.slice(1)} planın varsa yağmurdan önce bitir ya da ertele.`
+    : `48 saat yağış beklenmiyor: ${is} için uygun günler.`
+  return { id: 'yagmur', ad: 'Yağmur', seviye, ozet, nedenler, urunAd: urun.ad }
 }
 
-function sulama({ saatler, simdi }) {
+// ---- Sulama ----
+function sulama({ saatler, simdi }, profil) {
+  const urun = URUNLER[profil.urun]
+  const d = urun.donemler[profil.donem]
   const ileri = saatler.slice(simdi, simdi + 72)
   const nem = saatler[simdi].toprakNem
   const et0 = top(ileri, (s) => s.et0)
   const yagis = top(ileri, (s) => s.yagis)
   const nedenler = [
-    `Toprak nemi (3–9 cm): ${nem != null ? r1(nem * 100) : '?'} %`,
+    `Toprak nemi (3–9 cm): ${nem != null ? `%${r1(nem * 100)}` : 'bilinmiyor'}`,
     `3 günde bitkinin kaybedeceği su (buharlaşma): ${r1(et0)} mm`,
     `3 günde beklenen yağış: ${r1(yagis)} mm`,
   ]
-  let seviye = 'dusuk'
-  let ozet
-  if (yagis >= 5) {
-    ozet = `3 gün içinde ${r1(yagis)} mm yağmur bekleniyor. Şimdi sulama, suyu ve emeği boşa harcama.`
+  let gecen = null
+  if (profil.sonSulama) {
+    gecen = Math.max(0, Math.round((Date.now() - Date.parse(profil.sonSulama + 'T12:00:00')) / 864e5))
+    nedenler.push(`Son sulamadan bu yana ${gecen} gün geçti (${SULAMA[profil.sulama].toLocaleLowerCase('tr-TR')})`)
+  }
+  const yontem = {
+    damla: 'Damla sistemini sabah erken çalıştır.',
+    yagmurlama: 'Rüzgârsız sabah ya da akşam saatinde sula; gündüz buharlaşma kaybı yüksek.',
+    salma: 'Akşam serinliğinde sula, suyu tarlada bekletme.',
+    yok: '',
+  }[profil.sulama]
+  const fazla = urun.tur === 'agac' ? ' Fazla su köklere zarar verir, bodur ağaçlarda yatmaya yol açabilir.' : ' Fazla su kök çürümesine yol açabilir.'
+  const adlar = { yuksek: 'Gerekli', orta: 'Yakında', dusuk: 'Gerek yok' }
+
+  let seviye = 'dusuk', ozet
+  if (profil.sulama === 'yok') {
+    ozet = `Kuru tarım yapıyorsun; bilgi için toprak nemi %${nem != null ? r1(nem * 100) : '?'}, 3 günde ${r1(yagis)} mm yağış bekleniyor.`
+  } else if (PASIF.has(profil.donem) && !(nem != null && nem < 0.12)) {
+    ozet = `${d.ad} döneminde bitkinin su ihtiyacı çok az; toprak nemi %${nem != null ? r1(nem * 100) : '?'}. Şimdi sulamaya gerek yok.${fazla}`
+  } else if (yagis >= 5) {
+    ozet = `3 gün içinde ${r1(yagis)} mm yağmur bekleniyor. Sulamayı yağmurdan sonraya bırak, su ve emek boşa gitmesin.`
   } else if (nem != null && nem < 0.15 && et0 - yagis > 4) {
     seviye = 'yuksek'
-    ozet = 'Toprak kuruyor ve yağmur beklenmiyor: sulama zamanı.'
+    ozet = `Toprak kuruyor (nem %${r1(nem * 100)}) ve 3 günde ${r1(et0)} mm su kaybı var, yağmur yok: sulama zamanı. ${yontem}`
   } else if (nem != null && nem < 0.22 && et0 - yagis > 6) {
     seviye = 'orta'
-    ozet = 'Toprak nemi azalıyor. 1–2 gün içinde sulamayı planla.'
+    ozet = `Toprak nemi azalıyor (%${r1(nem * 100)}). 1–2 gün içinde sulamayı planla. ${yontem}`
   } else {
-    ozet = 'Toprakta yeterli nem var. Şimdilik sulamaya gerek yok; fazla su köklere ve ağaçlara zarar verebilir.'
+    ozet = `Toprakta yeterli nem var (%${nem != null ? r1(nem * 100) : '?'}); 3 günlük su kaybı ${r1(et0)} mm. Şimdilik sulamaya gerek yok.${fazla}`
   }
-  return { id: 'sulama', ad: 'Sulama', seviye, ozet, nedenler, seviyeAdi: { yuksek: 'Gerekli', orta: 'Yakında', dusuk: 'Gerek yok' }[seviye] }
+  if (gecen != null && seviye === 'dusuk' && gecen < 3 && profil.sulama !== 'yok') ozet += ` ${gecen === 0 ? 'Bugün' : `${gecen} gün önce`} zaten sulamışsın.`
+  return { id: 'sulama', ad: 'Sulama', seviye, ozet, nedenler, seviyeAdi: adlar[seviye] }
 }
 
-const SIRA = { yuksek: 0, orta: 1, dusuk: 2 }
+// ---- Tarlaya özel notlar (uydu ve araziden) ----
+export function tarlaNotlari(analiz, profil) {
+  const notlar = []
+  if (!analiz) return notlar
+  const a = analiz.arazi
+  if (a) {
+    if (a.cukur) notlar.push({ baslik: 'Tarlan çukurda', metin: `Tarlan çevresinden yaklaşık ${r1(Math.abs(a.fark))} m aşağıda. Açık ve rüzgârsız gecelerde soğuk hava burada birikir; don uyarılarını buna göre 1 °C daha sıkı hesaplıyoruz.` })
+    else if (a.yuksekte) notlar.push({ baslik: 'Tarlan yamaçta', metin: `Tarlan çevresinden yaklaşık ${r1(a.fark)} m yukarıda. Soğuk hava aşağı aktığı için gece donlarına karşı çevresine göre daha şanslı.` })
+    else notlar.push({ baslik: 'Arazi düz', metin: `Tarlan çevresiyle aynı seviyede (fark ${r1(a.fark)} m). Soğuk hava birikmesi beklenmiyor.` })
+  }
+  const n = analiz.ndvi
+  if (n?.ort != null) {
+    if (n.zayif) {
+      notlar.push({ baslik: `${YON_ADI[n.zayif.ad][0].toLocaleUpperCase('tr-TR') + YON_ADI[n.zayif.ad].slice(1)} kısım daha zayıf`, metin: `Son uydu görüntüsünde (${tarihYaz(n.tarih)}) tarlanın ${YON_ADI[n.zayif.ad]} yarısında bitki sağlığı ortalamadan %${Math.round(n.zayif.oran * 100)} düşük. Sulama, gübre ya da hastalık kontrolüne önce oradan başla.` })
+    } else if (n.ort < 0.3) {
+      notlar.push({ baslik: 'Bitki örtüsü az', metin: `Son uydu görüntüsünde (${tarihYaz(n.tarih)}) ortalama NDVI ${r2(n.ort)}. ${PASIF.has(profil.donem) ? 'Bu dönem için normal.' : 'Aktif büyüme döneminde bu düşük; tarlayı yakından kontrol et.'}` })
+    } else {
+      notlar.push({ baslik: 'Tarla dengeli', metin: `Son uydu görüntüsünde (${tarihYaz(n.tarih)}) ortalama NDVI ${r2(n.ort)}; tarlanın bir yarısı diğerinden belirgin zayıf değil.` })
+    }
+  }
+  const e = analiz.egilim
+  if (e && e.gun >= 10) {
+    const yon = e.degisim <= -0.08 ? 'düştü' : e.degisim >= 0.08 ? 'arttı' : 'pek değişmedi'
+    notlar.push({ baslik: 'Son haftalar', metin: `Bitki sağlığı (NDVI) son ${e.gun} günde ${r2(e.once)} → ${r2(e.simdi)}: ${yon}.${yon === 'düştü' && !PASIF.has(profil.donem) ? ' Büyüme döneminde düşüş su eksikliği ya da hastalık işareti olabilir.' : ''}` })
+  }
+  return notlar
+}
 
-export function riskleriHesapla(hava) {
-  const liste = [don(hava), hastalik(hava), yagmur(hava), sulama(hava)]
-  // Tarla Ajanı'nın ilk söyleyeceği: en yüksek risk (eşitse don > hastalık > yağmur > sulama)
+const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
+function tarihYaz(t) {
+  const [, a, g] = t.split('-').map(Number)
+  return `${g} ${AYLAR[a - 1]}`
+}
+
+export function riskleriHesapla(hava, profil, analiz) {
+  const buyuk = (s) => s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1)
+  const liste = [don(hava, profil, analiz), hastalik(hava, profil), yagmur(hava, profil), sulama(hava, profil)]
+    .map((r) => ({ ...r, ozet: buyuk(r.ozet) }))
+  // İlk söylenecek: en yüksek risk (eşitse don > hastalık > yağmur > sulama)
   const oncelikli = [...liste].sort((a, b) => SIRA[a.seviye] - SIRA[b.seviye])[0]
   return { liste, oncelikli }
 }
-
-export const SEVIYE_ADI = { yuksek: 'Yüksek', orta: 'Orta', dusuk: 'Düşük' }

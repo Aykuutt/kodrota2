@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import UyduView from './UyduView.jsx'
-import { havaGetir, riskleriHesapla, HAVA_KAYNAK, SEVIYE_ADI } from './risk.js'
+import { havaGetir, riskleriHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI } from './risk.js'
+import { URUNLER, SULAMA, EKIPMAN, onerilenDonem, varsayilanProfil, profilOku, profilYaz } from './urunler.js'
+import { tarlaAnalizi } from './tarlaAnalizi.js'
 
-// Çiftçi paneli: 1) haritadan tarlayı seç  2) uydu + hava verisi canlı çekilir  3) 3D tarla ve riskler
+// Çiftçi paneli: 1) haritadan tarlayı seç  2) tarla profili (ürün, dönem, sulama, ekipman)
+// 3) uydu + hava verisi canlı çekilir  4) özet, 4 günlük don takvimi, riskler ve 3D tarla
 const BOYUTLAR = [
   { ad: 'Küçük', m: 100 },
   { ad: 'Orta', m: 200 },
@@ -20,7 +23,6 @@ const MESAJLAR = [
   '3D tarla hazırlanıyor…',
 ]
 
-// Tıklanan noktanın çevresinde kare tarla: [[lon,lat],...]
 function kare([lat, lon], m) {
   const dLat = m / 2 / 110574
   const dLon = m / 2 / (111320 * Math.cos((lat * Math.PI) / 180))
@@ -30,34 +32,33 @@ const merkezi = (noktalar) => [
   noktalar.reduce((s, p) => s + p[1], 0) / noktalar.length,
   noktalar.reduce((s, p) => s + p[0], 0) / noktalar.length,
 ]
+const kucuk = (s) => s.toLocaleLowerCase('tr-TR')
 
-function Harita({ gorunum, secim, setSecim, mod, boyut }) {
+// ---------- Harita ----------
+function Harita({ gorunum, haritaRef, secim, setSecim, mod, boyut }) {
   const kutuRef = useRef(null)
-  const ref = useRef({})
+  const katmanRef = useRef(null)
 
   useEffect(() => {
-    const harita = L.map(kutuRef.current, { zoomControl: false, attributionControl: true })
-      .setView(gorunum.current.merkez, gorunum.current.zum)
-    L.control.zoom({ position: 'topright' }).addTo(harita)
+    const harita = L.map(kutuRef.current, { zoomControl: false }).setView(gorunum.current.merkez, gorunum.current.zum)
+    L.control.zoom({ position: 'bottomright' }).addTo(harita)
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
       maxZoom: 19, attribution: 'Uydu haritası: Esri, Maxar, Earthstar Geographics',
     }).addTo(harita)
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
       maxZoom: 19,
     }).addTo(harita)
-    const katman = L.layerGroup().addTo(harita)
-    ref.current = { harita, katman }
+    katmanRef.current = L.layerGroup().addTo(harita)
     harita.on('moveend', () => {
       const c = harita.getCenter()
       gorunum.current = { merkez: [c.lat, c.lng], zum: harita.getZoom() }
     })
-    window.__harita = harita
-    return () => harita.remove()
+    haritaRef.current = harita
+    return () => { harita.remove(); haritaRef.current = null }
   }, [])
 
-  // Tıklama: kare modunda kareyi yerleştir, çizim modunda köşe ekle
   useEffect(() => {
-    const { harita } = ref.current
+    const harita = haritaRef.current
     const tikla = (e) => {
       const p = [e.latlng.lat, e.latlng.lng]
       if (mod === 'kare') setSecim({ tur: 'kare', merkez: p, noktalar: kare(p, boyut) })
@@ -67,45 +68,95 @@ function Harita({ gorunum, secim, setSecim, mod, boyut }) {
     return () => harita.off('click', tikla)
   }, [mod, boyut, setSecim])
 
-  // Boyut değişince kareyi yeniden çiz
   useEffect(() => {
     if (secim?.tur === 'kare') setSecim({ ...secim, noktalar: kare(secim.merkez, boyut) })
   }, [boyut])
 
-  // Seçimi çiz
   useEffect(() => {
-    const { katman } = ref.current
+    const katman = katmanRef.current
     katman.clearLayers()
     if (!secim?.noktalar.length) return
     const ll = secim.noktalar.map(([lon, lat]) => [lat, lon])
-    const stil = { color: '#22c55e', weight: 3, fillColor: '#22c55e', fillOpacity: 0.18 }
+    const stil = { color: '#34c759', weight: 3, fillColor: '#34c759', fillOpacity: 0.2 }
     if (ll.length >= 3) L.polygon(ll, stil).addTo(katman)
     else if (ll.length === 2) L.polyline(ll, stil).addTo(katman)
-    ll.forEach((p) => secim.tur === 'cizim' && L.circleMarker(p, { radius: 5, color: '#fff', weight: 2, fillColor: '#22c55e', fillOpacity: 1 }).addTo(katman))
+    if (secim.tur === 'cizim') ll.forEach((p) => L.circleMarker(p, { radius: 6, color: '#fff', weight: 2, fillColor: '#34c759', fillOpacity: 1 }).addTo(katman))
   }, [secim])
 
   return <div ref={kutuRef} className="ciftci-harita" />
 }
 
-function RiskPaneli({ hava, hata, ad }) {
+// ---------- Ortak küçük parçalar ----------
+function Secenekler({ secenekler, deger, onSec, oneri }) {
+  return (
+    <div className="ap-secenekler">
+      {Object.entries(secenekler).map(([id, ad]) => (
+        <button key={id} type="button" className={deger === id ? 'on' : ''} onClick={() => onSec(id)}>
+          {ad}
+          {oneri === id && <span className="ap-oneri">önerilen</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// ---------- Profil ----------
+function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
+  const [p, setP] = useState(profil)
+  const urun = URUNLER[p.urun]
+  const oneri = onerilenDonem(p.urun)
+  const donemler = Object.fromEntries(Object.entries(urun.donemler).map(([id, d]) => [id, d.ad]))
+  const d = urun.donemler[p.donem]
+
+  return (
+    <div className="ap-perde" onClick={onKapat}>
+      <form className="ap-sayfa" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); onKaydet(p) }}>
+        <div className="ap-tutamac" />
+        <h2>Tarla profili</h2>
+        <p className="ap-ikincil">{ilk ? 'Uydu verisi bu sırada hazırlanıyor. ' : ''}Tavsiyeler ürününe, dönemine ve ekipmanına göre değişir.</p>
+
+        <h3>Ne yetiştiriyorsun?</h3>
+        <Secenekler
+          secenekler={Object.fromEntries(Object.entries(URUNLER).map(([id, u]) => [id, u.ad]))}
+          deger={p.urun}
+          onSec={(id) => setP({ ...p, urun: id, donem: onerilenDonem(id), donemElle: false })}
+        />
+
+        <h3>Şu an hangi dönemde?</h3>
+        <Secenekler secenekler={donemler} deger={p.donem} oneri={oneri} onSec={(id) => setP({ ...p, donem: id, donemElle: id !== oneri })} />
+        <p className="ap-not">
+          {d.t10 != null
+            ? <>Bu dönemde <b>{d.t10.toLocaleString('tr-TR')} °C</b> ve altında zarar başlar{d.t90 != null && <>, <b>{d.t90.toLocaleString('tr-TR')} °C</b> ve altında ağır zarar</>}. Önerilen dönem bugünün tarihine göre; tarlanda farklıysa değiştir.</>
+            : 'Bu dönemde tarlada dondan etkilenecek bitki yok.'}
+        </p>
+
+        <h3>Nasıl suluyorsun?</h3>
+        <Secenekler secenekler={SULAMA} deger={p.sulama} onSec={(id) => setP({ ...p, sulama: id })} />
+        {p.sulama !== 'yok' && (
+          <label className="ap-alan">
+            <span>Son sulama tarihi <i>(isteğe bağlı)</i></span>
+            <input type="date" value={p.sonSulama} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setP({ ...p, sonSulama: e.target.value })} />
+          </label>
+        )}
+
+        <h3>Dona karşı ne var?</h3>
+        <Secenekler secenekler={EKIPMAN} deger={p.ekipman} onSec={(id) => setP({ ...p, ekipman: id })} />
+
+        <button className="ap-dugme" type="submit">{ilk ? 'Kaydet ve tarlamı göster' : 'Kaydet'}</button>
+        <p className="ap-kaynak">Kritik sıcaklıklar: {d.kaynak || urun.kaynak}. Yöntem MGM Zirai Don Uyarı Sistemi'ne dayanır; değerler yaklaşıktır.</p>
+      </form>
+    </div>
+  )
+}
+
+// ---------- Özet ----------
+function Seslendir({ metin }) {
   const [konusuyor, setKonusuyor] = useState(false)
   useEffect(() => () => window.speechSynthesis?.cancel(), [])
-
-  if (hata) return <p className="hata">{hata}</p>
-  if (!hava) return <p className="risk-bekle">Canlı hava verisi alınıyor…</p>
-
-  const { liste, oncelikli } = riskleriHesapla(hava)
-  const s = hava.saatler[hava.simdi]
-
-  const seslendir = () => {
+  if (!('speechSynthesis' in window)) return null
+  const tikla = () => {
     const ss = window.speechSynthesis
-    if (!ss) return
     if (konusuyor) { ss.cancel(); setKonusuyor(false); return }
-    const metin = [
-      ad ? `Merhaba ${ad}.` : 'Merhaba.',
-      oncelikli.ozet,
-      ...liste.filter((r) => r !== oncelikli).map((r) => `${r.ad}: ${r.ozet}`),
-    ].join(' ')
     const u = new SpeechSynthesisUtterance(metin)
     u.lang = 'tr-TR'
     const tr = ss.getVoices().find((v) => v.lang?.toLowerCase().startsWith('tr'))
@@ -116,59 +167,117 @@ function RiskPaneli({ hava, hata, ad }) {
     ss.speak(u)
     setKonusuyor(true)
   }
+  return <button className="ap-ses" onClick={tikla}>{konusuyor ? '■ Durdur' : '▶ Sesli dinle'}</button>
+}
+
+function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil }) {
+  if (havaHata) return <p className="ap-hata">{havaHata}</p>
+  if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
+  const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
+  const don = liste[0]
+  const urun = URUNLER[profil.urun]
+  const notlar = tarlaNotlari(analiz, profil)
+  const s = hava.saatler[hava.simdi]
+  const sesMetni = [ad ? `Merhaba ${ad}.` : 'Merhaba.', oncelikli.ozet, ...liste.filter((r) => r !== oncelikli).map((r) => `${r.ad}: ${r.ozet}`)].join(' ')
 
   return (
-    <div className="riskler">
-      <div className={`ajan-diyor ${oncelikli.seviye}`}>
-        <span>Tarla Ajanı diyor ki</span>
+    <div className="ap-ozet">
+      <button className="ap-profil" onClick={onProfil}>
+        <span>{urun.ad} · {urun.donemler[profil.donem].ad}</span>
+        <b>Profili düzenle ›</b>
+      </button>
+
+      <div className={`ap-ajan ${oncelikli.seviye}`}>
+        <span className="ap-etiket">Tarla Ajanı diyor ki</span>
         <p>{oncelikli.ozet}</p>
-        {'speechSynthesis' in window && (
-          <button onClick={seslendir}>{konusuyor ? '■ Durdur' : '▶ Sesli dinle'}</button>
-        )}
+        <Seslendir metin={sesMetni} />
       </div>
 
-      <div className="olcum">
+      <h3 className="ap-baslik">Don takvimi <span>4 gün · {urun.ad}</span></h3>
+      <div className="ap-gunler">
+        {don.gunler.map((g) => (
+          <div key={g.tarih} className={`ap-gun ${g.seviye}`}>
+            <span>{g.etiket}</span>
+            <b>{Math.round(g.en.sicaklik)}°</b>
+            <i>{SEVIYE_ADI[g.seviye]}</i>
+          </div>
+        ))}
+      </div>
+
+      <div className="ap-olcum">
         <div><span>Şu an</span><b>{Math.round(hava.anlik)} °C</b></div>
         <div><span>Nem</span><b>%{s.nem}</b></div>
         <div><span>Rüzgâr</span><b>{Math.round(s.ruzgar)} km/s</b></div>
+        <div><span>Rakım</span><b>{analiz?.arazi ? analiz.arazi.rakim : Math.round(hava.rakim)} m</b></div>
       </div>
 
-      {liste.map((r) => (
-        <details key={r.id} className={`risk-kart ${r.seviye}`} open={r === oncelikli}>
-          <summary>
-            <b>{r.ad}</b>
-            <span className="seviye">{r.seviyeAdi || SEVIYE_ADI[r.seviye]}</span>
-          </summary>
-          <p>{r.ozet}</p>
-          <ul>{r.nedenler.map((n) => <li key={n}>{n}</li>)}</ul>
-          {r.not && <p className="risk-not">{r.not}</p>}
-        </details>
-      ))}
-      <p className="risk-kaynak">{HAVA_KAYNAK}. Tahminler 2 m yükseklikteki hava içindir.</p>
+      {notlar.length > 0 && (
+        <>
+          <h3 className="ap-baslik">Bu tarlaya özel <span>uydu ve arazi</span></h3>
+          <div className="ap-notlar">
+            {notlar.map((n) => (
+              <div key={n.baslik} className="ap-notkart">
+                <b>{n.baslik}</b>
+                <p>{n.metin}</p>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <p className="ap-kaynak">{HAVA_KAYNAK}. Uydu: Copernicus Sentinel-2.</p>
     </div>
   )
 }
 
+function RiskPaneli({ hava, havaHata, profil, analiz }) {
+  if (havaHata) return <p className="ap-hata">{havaHata}</p>
+  if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
+  const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
+  return (
+    <div className="ap-riskler">
+      {liste.map((r) => (
+        <details key={r.id} className={`ap-risk ${r.seviye}`} open={r === oncelikli}>
+          <summary>
+            <b>{r.ad}</b>
+            <span className="ap-rozet">{r.seviyeAdi || SEVIYE_ADI[r.seviye]}</span>
+          </summary>
+          <p>{r.ozet}</p>
+          <ul>{r.nedenler.map((n) => <li key={n}>{n}</li>)}</ul>
+          {r.kaynak && <p className="ap-kaynak">Eşik kaynağı: {r.kaynak}</p>}
+        </details>
+      ))}
+      <p className="ap-kaynak">{HAVA_KAYNAK}. Tahminler 2 m yükseklikteki hava içindir.</p>
+    </div>
+  )
+}
+
+// ---------- Ana bileşen ----------
 export default function CiftciPanel() {
   const ad = sessionStorage.getItem('ciftciAdi') || ''
   const gorunum = useRef(TURKIYE)
+  const haritaRef = useRef(null)
   const [durum, setDurum] = useState('harita') // harita | yukleniyor | sonuc
+  const [profilAcik, setProfilAcik] = useState(false)
+  const [ilkProfil, setIlkProfil] = useState(false)
+  const [profil, setProfil] = useState(() => profilOku() || varsayilanProfil())
   const [mod, setMod] = useState('kare')
   const [boyut, setBoyut] = useState(200)
   const [secim, setSecim] = useState(null)
   const [ara, setAra] = useState('')
   const [bilgi, setBilgi] = useState('')
   const [sahne, setSahne] = useState(null)
+  const [analiz, setAnaliz] = useState(null)
   const [hata, setHata] = useState(null)
   const [hava, setHava] = useState(null)
   const [havaHata, setHavaHata] = useState(null)
   const [sure, setSure] = useState(0)
+  const istek = useRef(0)
 
   const hazir = secim?.noktalar.length >= 3
 
   const git = (lat, lon, zum) => {
     gorunum.current = { merkez: [lat, lon], zum }
-    window.__harita?.setView([lat, lon], zum)
+    haritaRef.current?.setView([lat, lon], zum)
   }
 
   const konumum = () => {
@@ -176,7 +285,7 @@ export default function CiftciPanel() {
     setBilgi('Konumun alınıyor…')
     navigator.geolocation.getCurrentPosition(
       (p) => { setBilgi(''); git(p.coords.latitude, p.coords.longitude, 17) },
-      () => setBilgi('Konum alınamadı. Haritada tarlana yaklaşıp tıklayabilirsin.'),
+      () => setBilgi('Konum alınamadı. Haritada tarlana yaklaşıp dokunabilirsin.'),
       { enableHighAccuracy: true, timeout: 10000 }
     )
   }
@@ -197,110 +306,149 @@ export default function CiftciPanel() {
     }
   }
 
-  const analizEt = async () => {
-    if (!hazir) return
-    setDurum('yukleniyor')
-    setHata(null); setHava(null); setHavaHata(null); setSahne(null)
+  // Veriyi hemen çekmeye başla; çiftçi profili doldururken uydu verisi hazırlanır.
+  const veriCek = async () => {
+    const no = ++istek.current
+    setHata(null); setHava(null); setHavaHata(null); setSahne(null); setAnaliz(null)
     const [lat, lon] = secim.tur === 'kare' ? secim.merkez : merkezi(secim.noktalar)
-    havaGetir(lat, lon).then(setHava).catch((e) => setHavaHata(e.message))
+    havaGetir(lat, lon).then((h) => no === istek.current && setHava(h)).catch((e) => no === istek.current && setHavaHata(e.message))
     try {
       const sinir = secim.noktalar.map(([x, y]) => `${x.toFixed(5)},${y.toFixed(5)}`).join(';')
       const res = await fetch(`/api/tarla?sinir=${encodeURIComponent(sinir)}`)
       const j = await res.json().catch(() => ({ hata: 'Sunucudan yanıt alınamadı.' }))
       if (!res.ok || j.hata) throw new Error(j.hata || 'Uydu verisi alınamadı.')
+      if (no !== istek.current) return
       setSahne(j)
-      setDurum('sonuc')
+      tarlaAnalizi(j, j.temel).then((a) => no === istek.current && setAnaliz(a)).catch(() => {})
     } catch (e) {
-      setHata(e.message)
+      if (no === istek.current) setHata(e.message)
     }
   }
 
-  // Yükleme süresi sayacı
+  const analizEt = () => {
+    if (!hazir) return
+    setSure(0)
+    veriCek()
+    setIlkProfil(true)
+    setProfilAcik(true)
+  }
+
+  const profilKaydet = (p) => {
+    setProfil(p)
+    profilYaz(p)
+    setProfilAcik(false)
+    if (ilkProfil) { setIlkProfil(false); setDurum('yukleniyor') }
+  }
+
+  useEffect(() => {
+    if (durum === 'yukleniyor' && sahne) setDurum('sonuc')
+  }, [durum, sahne])
+
   useEffect(() => {
     if (durum !== 'yukleniyor') return
-    setSure(0)
     const id = setInterval(() => setSure((s) => s + 1), 1000)
     return () => clearInterval(id)
   }, [durum])
 
+  const profilSayfasi = profilAcik && (
+    <ProfilSayfasi
+      profil={profil}
+      ilk={ilkProfil}
+      onKaydet={profilKaydet}
+      onKapat={() => { setProfilAcik(false); if (ilkProfil) { setIlkProfil(false); setDurum('yukleniyor') } }}
+    />
+  )
+
   if (durum === 'sonuc' && sahne) {
+    const ortak = { hava, havaHata, profil, analiz }
     return (
-      <UyduView
-        key={sahne.anahtar}
-        disVeri={sahne}
-        temel={sahne.temel}
-        ust={ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
-        geri={{ onClick: () => setDurum('harita'), yazi: '← Başka tarla' }}
-        ekSekmeler={[{ id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli hava={hava} hata={havaHata} ad={ad} /> }]}
-      />
+      <div className="ap">
+        <UyduView
+          key={sahne.anahtar}
+          disVeri={sahne}
+          temel={sahne.temel}
+          ust={ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
+          geri={{ onClick: () => setDurum('harita'), yazi: '← Başka tarla' }}
+          ekSekmeler={[
+            { id: 'ozet', ad: 'Özet', icerik: <OzetPaneli {...ortak} ad={ad} onProfil={() => setProfilAcik(true)} /> },
+            { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli {...ortak} /> },
+          ]}
+        />
+        {profilSayfasi}
+      </div>
     )
   }
 
   return (
-    <div className="ciftci">
-      <Harita gorunum={gorunum} secim={secim} setSecim={setSecim} mod={mod} boyut={boyut} />
+    <div className="ciftci ap">
+      <Harita gorunum={gorunum} haritaRef={haritaRef} secim={secim} setSecim={setSecim} mod={mod} boyut={boyut} />
       <a className="geri" href="#giris">← Çıkış</a>
 
       <div className="ciftci-panel">
-        <span className="ust">{ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}</span>
+        <span className="ap-ust">{ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}</span>
         <h2>Tarlanı seç</h2>
 
-        <form className="ciftci-ara" onSubmit={aramaYap}>
-          <input value={ara} onChange={(e) => setAra(e.target.value)} placeholder="Köy, ilçe ya da il ara" />
+        <form className="ap-ara" onSubmit={aramaYap}>
+          <input value={ara} onChange={(e) => setAra(e.target.value)} placeholder="Köy, ilçe ya da il ara" enterKeyHint="search" />
           <button type="submit">Ara</button>
         </form>
-        <button className="ciftci-konum" onClick={konumum}>◎ Konumuma git</button>
-        {bilgi && <p className="ciftci-bilgi">{bilgi}</p>}
+        <button className="ap-ikinci-dugme" onClick={konumum}>◎ Konumuma git</button>
+        {bilgi && <p className="ap-bilgi">{bilgi}</p>}
 
-        <div className="katman">
+        <div className="ap-segment">
           <button className={mod === 'kare' ? 'on' : ''} onClick={() => { setMod('kare'); setSecim(null) }}>Dokun, seç</button>
           <button className={mod === 'cizim' ? 'on' : ''} onClick={() => { setMod('cizim'); setSecim(null) }}>Sınırını çiz</button>
         </div>
 
         {mod === 'kare' ? (
           <>
-            <p className="ciftci-ipucu">Haritada tarlanın ortasına dokun.</p>
-            <div className="katman kucuk">
+            <p className="ap-ikincil">Haritada tarlanın ortasına dokun.</p>
+            <div className="ap-segment kucuk">
               {BOYUTLAR.map((b) => (
-                <button key={b.m} className={boyut === b.m ? 'on' : ''} onClick={() => setBoyut(b.m)}>{b.ad} ({b.m} m)</button>
+                <button key={b.m} className={boyut === b.m ? 'on' : ''} onClick={() => setBoyut(b.m)}>{b.ad} · {b.m} m</button>
               ))}
             </div>
           </>
         ) : (
-          <p className="ciftci-ipucu">
+          <p className="ap-ikincil">
             Tarlanın köşelerine sırayla dokun ({secim?.noktalar.length || 0} köşe).
-            {secim?.noktalar.length > 0 && <button className="metin-dugme" onClick={() => setSecim(null)}>Temizle</button>}
+            {secim?.noktalar.length > 0 && <button className="ap-metin" onClick={() => setSecim(null)}>Temizle</button>}
           </p>
         )}
 
-        <button className="giris-dugme" disabled={!hazir} onClick={analizEt}>
-          {hazir ? 'Tarlamı analiz et ›' : 'Önce tarlanı seç'}
+        <button className="ap-dugme" disabled={!hazir} onClick={analizEt}>
+          {hazir ? 'Tarlamı analiz et' : 'Önce tarlanı seç'}
+        </button>
+        <button className="ap-profil kucuk" onClick={() => setProfilAcik(true)}>
+          <span>{URUNLER[profil.urun].ad} · {URUNLER[profil.urun].donemler[profil.donem].ad}</span>
+          <b>Profil ›</b>
         </button>
       </div>
 
       {durum === 'yukleniyor' && (
-        <div className="ciftci-yukleme">
-          <div className="yukleme-kutu">
+        <div className="ap-perde ortala">
+          <div className="ap-yukleme">
             {hata ? (
               <>
                 <h3>Bir sorun oldu</h3>
-                <p className="hata">{hata}</p>
-                <div className="dugmeler-yan">
-                  <button className="giris-dugme" onClick={analizEt}>Tekrar dene</button>
-                  <button className="metin-dugme" onClick={() => setDurum('harita')}>Geri dön</button>
+                <p className="ap-hata">{hata}</p>
+                <div className="ap-yan">
+                  <button className="ap-dugme" onClick={() => { setSure(0); veriCek() }}>Tekrar dene</button>
+                  <button className="ap-metin" onClick={() => setDurum('harita')}>Geri dön</button>
                 </div>
               </>
             ) : (
               <>
-                <div className="donen" />
+                <div className="ap-donen" />
                 <h3>Tarlan uydudan inceleniyor</h3>
-                <p>{MESAJLAR[Math.min(MESAJLAR.length - 1, Math.floor(sure / 3))]}</p>
-                <p className="sure">{sure} sn · ilk seferde 15–40 saniye sürebilir</p>
+                <p className="ap-ikincil">{MESAJLAR[Math.min(MESAJLAR.length - 1, Math.floor(sure / 3))]}</p>
+                <p className="ap-kaynak">{sure} sn · ilk seferde 10–40 saniye sürebilir</p>
               </>
             )}
           </div>
         </div>
       )}
+      {profilSayfasi}
     </div>
   )
 }
