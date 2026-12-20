@@ -12,11 +12,13 @@ const oku = (k, v) => {
   }
 }
 const yaz = (k, v) => localStorage.setItem(k, JSON.stringify(v))
+// Hesap ya da tarlalar değişince yayılır; kuruma bağlı çiftçide bulut.js sunucuya eşitler
+const degisti = () => window.dispatchEvent(new Event('tarla-kaydi'))
 
 // ---- Hesap ----
 export const varsayilanHesap = () => ({ ad: '', soyad: '', telefon: '', yaziBuyuk: false, sesli: true, kayit: new Date().toISOString() })
 export const hesapOku = () => oku('ciftciHesap', null)
-export const hesapYaz = (h) => yaz('ciftciHesap', h)
+export const hesapYaz = (h) => { yaz('ciftciHesap', h); degisti() }
 
 // Oturum: çıkış yapınca kayıtlar silinmez, sadece oturum kapanır
 export const oturumAcikMi = () => localStorage.getItem('ciftciOturum') === '1'
@@ -25,7 +27,7 @@ export const oturumKapat = () => localStorage.removeItem('ciftciOturum')
 
 // ---- Tarlalar ----
 export const tarlalariOku = () => oku('tarlalar', [])
-export const tarlalariYaz = (l) => yaz('tarlalar', l)
+export const tarlalariYaz = (l) => { yaz('tarlalar', l); degisti() }
 export const aktifTarla = () => {
   const l = tarlalariOku()
   const i = Math.min(+(localStorage.getItem('aktifTarla') || 0), l.length - 1)
@@ -34,7 +36,7 @@ export const aktifTarla = () => {
 export function aktifTarlaYaz(t) {
   const l = tarlalariOku()
   const i = Math.min(+(localStorage.getItem('aktifTarla') || 0), Math.max(0, l.length - 1))
-  l[i] = t
+  l[i] = { bulutId: l[i]?.bulutId, ...t } // sunucudaki kimliği korunsun
   tarlalariYaz(l)
 }
 export const aktifIndex = () => Math.max(0, Math.min(+(localStorage.getItem('aktifTarla') || 0), tarlalariOku().length - 1))
@@ -125,7 +127,7 @@ export const geriBildirimOku = () => oku('geriBildirimler', [])
 
 // Bu cihazdaki tüm çiftçi kayıtlarını sil
 export function hepsiniSil() {
-  for (const k of ['ciftciHesap', 'ciftciOturum', 'tarlalar', 'aktifTarla', 'bildirimAyar', 'muhendis', 'tarlaDefteri', 'uyariGecmisi', 'geriBildirimler', 'tarlaProfili']) localStorage.removeItem(k)
+  for (const k of ['ciftciHesap', 'ciftciOturum', 'tarlalar', 'aktifTarla', 'bildirimAyar', 'muhendis', 'tarlaDefteri', 'uyariGecmisi', 'geriBildirimler', 'tarlaProfili', 'kurumBaglantisi', 'tarla-ciftci']) localStorage.removeItem(k)
   for (const k of Object.keys(localStorage)) if (k.startsWith('oy:')) localStorage.removeItem(k)
   sessionStorage.removeItem('ciftciAdi')
 }

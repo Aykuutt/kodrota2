@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { hesapOku, hesapYaz, varsayilanHesap, aktifTarla, oturumAc, hepsiniSil, donum, alanHesapla } from './hesap.js'
+import { baglantiOku, kurumdanAyril } from './bulut.js'
 
 // Giriş ekranı: görüntü amaçlı. Şifre yok; bilgiler bu cihazda saklanır.
 // Daha önce tarlasını kaydetmiş çiftçi "Tarlama git" ile doğrudan kendi ekranına gider.
@@ -18,8 +19,12 @@ export default function Giris() {
     window.location.hash = '#ciftci'
   }
   const devam = () => { oturumAc(); window.location.hash = '#ciftci' }
-  const sifirla = () => {
+  const sifirla = async () => {
     if (!confirm('Bu cihazdaki hesap ve tarla kaydı silinsin mi?')) return
+    // Kuruma bağlıysa sunucudaki kopyası da silinsin
+    if (baglantiOku()) {
+      try { await kurumdanAyril() } catch (e) { return alert(e.message) }
+    }
     hepsiniSil()
     setHesap(null); setTarla(null); setAd('')
   }
@@ -60,15 +65,15 @@ export default function Giris() {
             </form>
           )}
 
-          <div className="giris-kart pasif" aria-disabled="true">
-            <span className="giris-rozet">Yakında</span>
-            <h2>Ziraat mühendisi / kurum</h2>
-            <p>Birden fazla çiftçinin tarlasını tek ekranda takip et, riskli tarlaları önceden gör.</p>
-            <button className="giris-dugme" type="button" disabled>Yakında</button>
+          <div className="giris-kart">
+            <span className="giris-rozet mavi">Kurum</span>
+            <h2>Kooperatif / kurum</h2>
+            <p>Davet koduyla bağlanan çiftçilerin tarlalarını tek ekranda takip et, bu gece riskli olanları önceden gör.</p>
+            <a className="giris-dugme" href="#kurum" style={{ marginTop: 'auto', textAlign: 'center', textDecoration: 'none' }}>Kurum paneline git ›</a>
           </div>
         </div>
 
-        <p className="giris-not">Demo sürümüdür: şifre gerekmez, bilgilerin sadece bu cihazda saklanır.</p>
+        <p className="giris-not">Çiftçi girişinde şifre gerekmez, bilgilerin bu cihazda saklanır. Bir kuruma bağlanırsan sadece o kurumla paylaşılır.</p>
       </div>
     </div>
   )

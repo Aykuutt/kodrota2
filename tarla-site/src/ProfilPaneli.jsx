@@ -5,6 +5,7 @@ import {
   alanHesapla, donum, adresBul, bildirimOku, bildirimYaz, muhendisOku, muhendisYaz,
   defterOku, defterYaz, DEFTER_TUR, DEFTER_SIMGE, gecmisOku, geriBildirimOku, hepsiniSil,
 } from './hesap.js'
+import { bulutVar, baglantiOku, kurumBul, kurumaKatil, kurumdanAyril, KURUM_TURU } from './bulut.js'
 
 // Sağ üstteki profil düğmesinden açılan yan panel.
 // Alt sayfalar: Hesabım, Tarlam (parsel bilgileri), Bildirimler ve izinler, Mühendisim,
@@ -176,12 +177,101 @@ function Bildirimler() {
   )
 }
 
+// Kurumum: davet koduyla kooperatif / oda / firma paneline bağlanma (gerçek veri, Supabase).
+// Akış: kod -> kurumun adı ve paylaşılacak bilgiler (açık rıza) -> bağlan. Bağlantı kaldırılınca sunucudaki veri silinir.
+function Kurumum() {
+  const [b, setB] = useState(baglantiOku)
+  const [kod, setKod] = useState('')
+  const [aday, setAday] = useState(null) // rıza bekleyen kurum
+  const [eminMi, setEminMi] = useState(false)
+  const [mesaj, setMesaj] = useState('')
+  const [calisiyor, setCalisiyor] = useState(false)
+  const yap = async (f) => {
+    setCalisiyor(true); setMesaj('')
+    try { await f() } catch (e) { setMesaj(e.message) } finally { setCalisiyor(false) }
+  }
+
+  if (b) {
+    return (
+      <>
+        <h4 className="pp-ara-baslik">Kurumum</h4>
+        <div className="pp-grup">
+          <div className="pp-kisi">
+            <span className="pp-avatar kucuk">{(b.ad || '?')[0].toLocaleUpperCase('tr-TR')}</span>
+            <span><b>{b.ad}</b><small>{KURUM_TURU[b.tur] || 'Kurum'} · {new Date(b.tarih).toLocaleDateString('tr-TR')} tarihinden beri bağlı</small></span>
+          </div>
+        </div>
+        <p className="pp-not">Kurumun tarlalarının sınırını, ürün bilgisini, adını ve telefonunu görüyor; risklerini her gün hesaplayıp sana ulaşabiliyor. Tarla ekleyip sildikçe kurumun gördüğü de güncellenir. Örnek tarla paylaşılmaz.</p>
+        {mesaj && <p className="pp-not pp-hata">{mesaj}</p>}
+        {eminMi ? (
+          <div className="pp-onay">
+            <p>Bağlantı kaldırılsın mı? Sunucudaki adın, telefonun ve tarlaların silinir; bu cihazdaki kayıtların kalır.</p>
+            <button className="pp-tehlike" disabled={calisiyor} onClick={() => yap(async () => { await kurumdanAyril(); setB(null); setEminMi(false) })}>
+              {calisiyor ? 'Siliniyor…' : 'Evet, kaldır ve sil'}
+            </button>
+            <button className="pp-ikincil-dugme" onClick={() => setEminMi(false)}>Vazgeç</button>
+          </div>
+        ) : (
+          <button className="pp-tehlike" onClick={() => setEminMi(true)}>Bağlantıyı kaldır</button>
+        )}
+      </>
+    )
+  }
+
+  if (aday) {
+    return (
+      <>
+        <h4 className="pp-ara-baslik">Kurumum</h4>
+        <div className="pp-riza">
+          <b>{aday.ad}</b>
+          <span>{KURUM_TURU[aday.tur] || 'Kurum'}</span>
+          <p>Bağlanırsan bu kurum şunları görebilir:</p>
+          <ul>
+            <li>Adın, soyadın ve telefonun (Hesabım'da yazdıysan)</li>
+            <li>Tarlalarının sınırı ve konumu (örnek tarla hariç)</li>
+            <li>Ürün, dönem, sulama ve ekipman bilgisi</li>
+          </ul>
+          <p>Bu bilgiler sadece sana risk uyarısı ve tavsiye vermek için kullanılır. İstediğin an bağlantıyı kaldırabilirsin; kaldırınca sunucudan silinir.</p>
+        </div>
+        {mesaj && <p className="pp-not pp-hata">{mesaj}</p>}
+        <button className="ap-dugme" disabled={calisiyor} onClick={() => yap(async () => { setB(await kurumaKatil(kod)); setAday(null) })}>
+          {calisiyor ? 'Bağlanıyor…' : 'Onaylıyorum, bağlan'}
+        </button>
+        <button className="pp-ikincil-dugme" onClick={() => { setAday(null); setMesaj('') }}>Vazgeç</button>
+      </>
+    )
+  }
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); yap(async () => setAday(await kurumBul(kod))) }}>
+      <h4 className="pp-ara-baslik">Kurumum</h4>
+      <p className="pp-not ust">Kooperatifin, ziraat odan ya da çalıştığın firma sana bir davet kodu verdiyse yaz. Bağlanınca kurumun tarlalarını takip edip seni önceden uyarabilir.</p>
+      <div className="pp-grup">
+        <Alan etiket="Davet kodu" value={kod} onChange={(e) => setKod(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12))} placeholder="Örn. TA-3F9A1C" />
+      </div>
+      {mesaj && <p className="pp-not pp-hata">{mesaj}</p>}
+      <button className="ap-dugme" type="submit" disabled={calisiyor || kod.length < 6}>{calisiyor ? 'Aranıyor…' : 'Devam'}</button>
+    </form>
+  )
+}
+
 function Muhendisim() {
+  return (
+    <>
+      {bulutVar && <Kurumum />}
+      <MuhendisElle />
+    </>
+  )
+}
+
+// Mühendisin iletişim bilgisi (sadece bu cihazda; panel bağlantısı değil)
+function MuhendisElle() {
   const [m, setM] = useState(muhendisOku)
-  const [f, setF] = useState({ kod: '', ad: '', kurum: '', telefon: '' })
+  const [f, setF] = useState({ ad: '', kurum: '', telefon: '' })
   if (m) {
     return (
       <>
+        <h4 className="pp-ara-baslik">Mühendisim</h4>
         <div className="pp-grup">
           <div className="pp-kisi">
             <span className="pp-avatar kucuk">{(m.ad || '?')[0].toLocaleUpperCase('tr-TR')}</span>
@@ -189,31 +279,27 @@ function Muhendisim() {
           </div>
           {m.telefon && <a className="pp-satir pp-tik" href={`tel:${m.telefon}`}><span><b>Ara</b><small>{m.telefon}</small></span><i className="pp-ok">›</i></a>}
         </div>
-        <p className="pp-not">Ziraat mühendisi paneli hazır olunca mühendisin, paylaşım iznin açıksa tarlanın risklerini görebilecek.</p>
-        <button className="pp-tehlike" onClick={() => { muhendisYaz(null); setM(null) }}>Bağlantıyı kaldır</button>
+        <button className="pp-tehlike" onClick={() => { muhendisYaz(null); setM(null) }}>Mühendisi kaldır</button>
       </>
     )
   }
   const bagla = (e) => {
     e.preventDefault()
-    if (!f.ad.trim() && !f.kod.trim()) return
+    if (!f.ad.trim()) return
     const y = { ...f, ad: f.ad.trim(), kurum: f.kurum.trim(), baglanma: new Date().toISOString() }
     muhendisYaz(y)
     setM(y)
   }
   return (
     <form onSubmit={bagla}>
-      <p className="pp-not ust">Ziraat mühendisin ya da kooperatifin sana bir davet kodu verdiyse buraya yaz. Kod yoksa bilgilerini elle ekleyebilirsin.</p>
-      <div className="pp-grup">
-        <Alan etiket="Davet kodu" value={f.kod} onChange={(e) => setF({ ...f, kod: e.target.value.toLocaleUpperCase('tr-TR').slice(0, 12) })} placeholder="Örn. TARLA-4821" />
-      </div>
-      <h4 className="pp-ara-baslik">ya da elle ekle</h4>
+      <h4 className="pp-ara-baslik">Mühendisinin iletişim bilgisi</h4>
+      <p className="pp-not ust">Tek tuşla arayabilmen için. Bu bilgi sadece bu cihazda kalır.</p>
       <div className="pp-grup">
         <Alan etiket="Ad soyad" value={f.ad} onChange={(e) => setF({ ...f, ad: e.target.value.slice(0, 60) })} />
         <Alan etiket="Kurum / kooperatif" value={f.kurum} onChange={(e) => setF({ ...f, kurum: e.target.value.slice(0, 60) })} />
         <Alan etiket="Telefon" type="tel" value={f.telefon} onChange={(e) => setF({ ...f, telefon: e.target.value.replace(/[^\d +]/g, '').slice(0, 16) })} />
       </div>
-      <button className="ap-dugme" type="submit" disabled={!f.ad.trim() && !f.kod.trim()}>Bağlan</button>
+      <button className="ap-dugme" type="submit" disabled={!f.ad.trim()}>Kaydet</button>
     </form>
   )
 }
@@ -315,7 +401,7 @@ function Yardim() {
 
 // ---------- Ana panel ----------
 const SAYFALAR = {
-  hesap: 'Hesabım', tarla: 'Tarlam', bildirim: 'Bildirimler ve izinler', muhendis: 'Mühendisim',
+  hesap: 'Hesabım', tarla: 'Tarlam', bildirim: 'Bildirimler ve izinler', muhendis: 'Kurumum ve mühendisim',
   defter: 'Tarla defteri', gecmis: 'Uyarı geçmişi', yardim: 'Yardım',
 }
 
@@ -338,7 +424,7 @@ export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil,
     ['hesap', '👤', 'Hesabım', hesap.telefon || 'Ad, telefon, kolay kullanım'],
     ['tarla', '🌾', 'Tarlam', tarla ? `${tarla.ad || 'Tarlam'} · ${sayi(donum(alan), 1)} dönüm · ${urun.ad}` : 'Tarla seçilmedi'],
     ['bildirim', '🔔', 'Bildirimler ve izinler', acikKanal],
-    ['muhendis', '👨‍🌾', 'Mühendisim', m ? m.ad || 'Bağlı' : 'Bağlı değil'],
+    ['muhendis', '👨‍🌾', 'Kurumum ve mühendisim', baglantiOku()?.ad || (m ? m.ad || 'Bağlı' : 'Bağlı değil')],
     ['defter', '📒', 'Tarla defteri', defterSay ? `${defterSay} kayıt` : 'Sulama, ilaç, gübre, hasat'],
     ['gecmis', '📜', 'Uyarı geçmişi', 'Geçmiş uyarılar ve isabet'],
     ['yardim', '❓', 'Yardım', 'Nasıl çalışır, sık sorulanlar'],

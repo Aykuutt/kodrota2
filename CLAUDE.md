@@ -15,7 +15,6 @@
 
 ## Açık sorular
 - Konuşmayı yazıya çevirme için hangi araç?
-- Veri saklama için hangi çözüm kullanılacak?
 - Hastalık riski için eşik değerler neler?
 - Demo için bölge ve don gecesi senaryosu, rol dağılımı.
 
@@ -46,6 +45,11 @@ Kararlar:
 - Yedek: Element84 Earth Search (hesapsız, NDVI'yı kendimiz hesaplarız).
 - Kaynak notu: "Contains modified Copernicus Sentinel data [yıl]".
 - CDSE hesabını ekip kendisi açar; client secret sohbete yazılmaz, sadece .env dosyasında durur.
+
+## Kurum paneli (iş modeli: kuruma satış)
+- Kooperatif / ziraat odası / firma `#kurum` sayfasından davet koduyla bağlanan çiftçilerin gerçek tarlalarını görür. Sahte veri kullanılmaz.
+- Veri saklama: Supabase (`supabase/sema.sql`, RLS). Çiftçi kuruma bağlanmadıkça verisi sunucuya gitmez; bağlantıyı kaldırınca silinir.
+- Kurulum ve akış: `docs/kurum-paneli-kurulum.md`. Supabase hesabını ekip açar; anahtarlar sadece `tarla-site/.env` ve Vercel ortam değişkenlerinde.
 
 ## Saha görüşmesi
 - Bursa İnegöl'de meyve bahçesi ve yonca yetiştiren bir çiftçiyle görüşme: `docs/saha-gorusmesi-yusuf-erim.md`. Öncelik sırası don, hastalık, yağmur, sulama. Don eşiği ürüne, döneme ve bölgeye göre olmalı.
