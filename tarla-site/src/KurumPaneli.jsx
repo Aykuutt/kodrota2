@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import VerimoLogo from './VerimoLogo.jsx'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { istemci, bulutVar, KURUM_TURU } from './bulut.js'
@@ -28,7 +29,7 @@ function Kabuk({ children, ust }) {
   return (
     <div className="kp-kabuk">
       <header className="kp-ust">
-        <a className="giris-logo" href="#"><span className="logo-isaret" />Verimo</a>
+        <a className="giris-logo" href="#"><VerimoLogo />Verimo</a>
         <span className="kp-ust-etiket">Kurum paneli</span>
         <span style={{ flex: 1 }} />
         {ust}
@@ -764,6 +765,7 @@ function Rapor({ kurum, tarlalar, riskler, bildirimler, baglantilar, ekip, muhen
       </div>
 
       <header className="kp-rapor-bas">
+        <div className="kp-rapor-marka"><VerimoLogo boyut={28} />Verimo</div>
         <h2>Haftalık tarla raporu</h2>
         <p>{kurum.ad} · {h.ad}</p>
       </header>

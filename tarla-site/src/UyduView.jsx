@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { maketKur } from './tarlaMaketi.js'
+import VerimoLogo from './VerimoLogo.jsx'
 
 const U = 10 // 1 sahne birimi = 10 m (= 1 Sentinel-2 pikseli)
 const ABARTI = 3 // yükseklik abartma katsayısı
@@ -364,7 +365,7 @@ export default function UyduView({
             <span />
           </button>
         )}
-        <span className="ust">{ust}</span>
+        <div className="panel-marka"><VerimoLogo boyut={24} alt="Verimo" /><span className="ust">{ust}</span></div>
         <h2>{baslik || (veri ? veri.tarla.ad : hata ? 'Seçtiğin tarla' : 'Yükleniyor…')}</h2>
         {ekSekmeler && (
           <div className="sekmeler">

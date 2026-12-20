@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import VerimoLogo from './VerimoLogo.jsx'
 import { urunBilgisi, SULAMA, EKIPMAN } from './urunler.js'
 import { SEVIYE_ADI } from './risk.js'
 import {
@@ -411,7 +412,7 @@ export default function ProfilPaneli({ hesap, setHesap, tarla, onTarlaDuzelt, pr
         <div className="pp-ust">
           {sayfa
             ? <button className="pp-geri" onClick={() => setSayfa(null)}>‹ Profil</button>
-            : <span />}
+            : <span className="panel-marka"><VerimoLogo boyut={26} />Verimo</span>}
           <button className="pp-kapat" onClick={onKapat} aria-label="Kapat">✕</button>
         </div>
 

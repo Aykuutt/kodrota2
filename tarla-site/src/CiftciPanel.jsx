@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import VerimoLogo from './VerimoLogo.jsx'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import UyduView from './UyduView.jsx'
@@ -504,7 +505,7 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onRis
 
       <div className={`ap-ajan ${oncelikli.seviye}`}>
         <div className="ap-ajan-ust">
-          <span className="ap-etiket">Verimo diyor ki</span>
+          <span className="ap-etiket panel-marka"><VerimoLogo boyut={20} />Verimo diyor ki</span>
           <span className="ap-rozet">{RISK_SIMGE[oncelikli.id]} {oncelikli.ad} · {oncelikli.seviyeAdi || SEVIYE_ADI[oncelikli.seviye]}</span>
         </div>
         <p className="ap-ajan-metin">{oncelikli.ozet}</p>
@@ -1025,7 +1026,7 @@ export default function CiftciPanel() {
   const cekmeceOzet = (
     <div className="cekmece-ozet">
       <button className="cekmece-ozet-yazi" onClick={() => setCekmece('orta')}>
-        <b>{secimDonum != null ? `${secimDonum.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} dönüm seçildi` : ekleModu ? 'Yeni tarla ekle' : 'Tarlanı seç'}</b>
+        <b className="panel-marka"><VerimoLogo boyut={24} alt="Verimo" />{secimDonum != null ? `${secimDonum.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} dönüm seçildi` : ekleModu ? 'Yeni tarla ekle' : 'Tarlanı seç'}</b>
         <span>
           {bilgi ? bilgi
             : secimDonum != null ? 'Doğru tarla mı? Doğruysa analiz et.'
@@ -1048,7 +1049,7 @@ export default function CiftciPanel() {
         : <a className="geri" href="#giris" onClick={() => oturumKapat()}>← Çıkış</a>}
 
       <Cekmece hal={cekmece} setHal={setCekmece} ozet={cekmeceOzet}>
-        <span className="ap-ust">{ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}</span>
+        <span className="ap-ust panel-marka"><VerimoLogo boyut={24} alt="Verimo" />{ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}</span>
 
         {tarlalar.length > 0 && (ekleModu || tarlalar.length > 1) && (
           <div className="ap-tarlalarim">

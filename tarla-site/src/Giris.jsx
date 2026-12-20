@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import VerimoLogo from './VerimoLogo.jsx'
 import { hesapOku, hesapYaz, varsayilanHesap, aktifTarla, oturumAc, donum, alanHesapla } from './hesap.js'
 import { tumKayitlariSil, SILINEMEDI, bulutVar } from './bulut.js'
 
@@ -30,7 +31,7 @@ export default function Giris() {
 
   return (
     <div className="giris-sayfa">
-      <a className="giris-logo" href="#"><span className="logo-isaret" />Verimo</a>
+      <a className="giris-logo" href="#"><VerimoLogo />Verimo</a>
 
       <div className="giris-ic">
         <h1>{kayitli && hesap.ad ? `Tekrar hoş geldin, ${hesap.ad}.` : 'Hoş geldin.'}</h1>

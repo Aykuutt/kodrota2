@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Scene, { N_SECTIONS } from './Scene.jsx'
+import VerimoLogo from './VerimoLogo.jsx'
 
 function Card({ side = 'left', tag, tagColor, title, children, reasons, note }) {
   return (
@@ -36,6 +37,7 @@ export default function App() {
   return (
     <>
       <Scene hudRef={hudRef} />
+      <a className="hikaye-logo" href="#" aria-label="Verimo ana sayfasına dön"><VerimoLogo boyut={42} /></a>
       <div className="hud">
         <span>İrtifa</span>
         <b ref={hudRef}>—</b>
@@ -155,7 +157,7 @@ export default function App() {
             </div>
             <div className="chat">
               <div className="chat-ust">
-                <span className="avatar">🌱</span>
+                <VerimoLogo boyut={36} />
                 <div><b>Verimo</b><small>bot · çevrimiçi</small></div>
               </div>
               <div className="msg ben">
