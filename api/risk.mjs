@@ -39,7 +39,7 @@ export function sesMetni(metin) {
     })
     .replace(/%\s?(\d+(?:,\d+)?)/g, (_, n) => `yüzde ${Math.round(parseFloat(n.replace(',', '.')))}`)
     .replace(/(\d+(?:,\d+)?)\s*km\/s/g, (_, n) => `saatte ${Math.round(parseFloat(n.replace(',', '.')))} kilometre`)
-    .replace(/(\d+),(\d+)\s*mm/g, (_, a) => `${a} milimetre`)
+    .replace(/(\d+),(\d+)\s*mm/g, (_, a, b) => (+a === 0 ? '1 milimetreden az' : `${Math.round(parseFloat(`${a}.${b}`))} milimetre`))
     .replace(/(\d+)\s*mm/g, '$1 milimetre')
     .replace(/derece'(\p{L}+)/gu, 'derece$1') // "derece'ye" -> "dereceye"
     .replace(/\s*\(([^)]*)\)/g, ', $1') // "(yarın)" -> ", yarın"
@@ -49,7 +49,289 @@ export function sesMetni(metin) {
     .trim()
 }
 
+// ---------- Gerçek veriden ek sorular ----------
+// Open-Meteo saatlik verisi (son 2 gün + 5 gün): sıcaklık, nem, rüzgâr, yağış ve olasılığı, toprak nemi, buharlaşma (ET0).
+// Her cevap kuraldan gelir ve "Neden?" listesiyle hangi veriye dayandığını söyler.
+
+const GUN_ADI = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi']
+const r1 = (v) => (Math.round(v * 10) / 10).toLocaleString('tr-TR')
+const C = (v) => `${r1(v)} °C`
+const mm = (v) => `${r1(v)} mm`
+const saat = (t) => t.slice(11, 16)
+const bitis = (t) => `${t.slice(11, 13)}:59`
+const toplam = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0)
+const buyukHarf = (s) => s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1)
+
+// Saatlik veriyi günlere böl: dün, bugün, yarın, ...
+function gunlereBol(hava) {
+  const bugun = hava.saatler[hava.simdi].t.slice(0, 10)
+  const m = new Map()
+  for (const s of hava.saatler) {
+    const g = s.t.slice(0, 10)
+    if (!m.has(g)) m.set(g, [])
+    m.get(g).push(s)
+  }
+  return [...m].map(([tarih, sa]) => {
+    const fark = Math.round((Date.parse(tarih) - Date.parse(bugun)) / 864e5)
+    const gunAdi = GUN_ADI[new Date(tarih + 'T12:00:00').getDay()]
+    const ad = fark === 0 ? 'bugün' : fark === 1 ? 'yarın' : fark === -1 ? 'dün' : fark === -2 ? 'evvelsi gün' : gunAdi
+    const sic = sa.map((s) => s.sicaklik)
+    const enSicak = sa.reduce((a, b) => (b.sicaklik > a.sicaklik ? b : a))
+    return {
+      tarih, fark, ad, gunAdi, saatler: sa,
+      min: Math.min(...sic), max: Math.max(...sic), enSicakSaat: saat(enSicak.t),
+      yagis: toplam(sa, (s) => s.yagis), olasilik: Math.max(...sa.map((s) => s.yagisOlasilik ?? 0)),
+      ruzgar: Math.max(...sa.map((s) => s.ruzgar ?? 0)), nem: toplam(sa, (s) => s.nem) / sa.length, et0: toplam(sa, (s) => s.et0),
+    }
+  })
+}
+
+// Sorudaki gün: "yarın", "öbür gün", "cuma"... Yoksa null
+function gunSec(s, gunler) {
+  let fark = null
+  if (/öbür gün|obur gun|ertesi gün|yarından sonra|yarindan sonra/.test(s)) fark = 2
+  else if (/yarın|yarin/.test(s)) fark = 1
+  else if (/bugün|bugun|bu gece|bu akşam|bu aksam|şimdi|simdi|şu an|su an/.test(s)) fark = 0
+  else if (/evvelsi gün/.test(s)) fark = -2
+  else if (/(^|\s)(dün|dun)(\s|$|[?.,!])|geçen gece|gecen gece/.test(s)) fark = -1
+  else {
+    // "cumartesi" "cuma"dan, "pazartesi" "pazar"dan önce bakılmalı
+    for (const [ad, i] of [['cumartesi', 6], ['pazartesi', 1], ['salı', 2], ['sali', 2], ['çarşamba', 3], ['carsamba', 3], ['perşembe', 4], ['persembe', 4], ['cuma', 5], ['pazar', 0]]) {
+      if (s.includes(ad)) return gunler.find((x) => x.fark >= 0 && new Date(x.tarih + 'T12:00:00').getDay() === i) || null
+    }
+  }
+  return fark == null ? null : gunler.find((g) => g.fark === fark) || null
+}
+
+// Sorulan gün 5 günlük tahminin dışındaysa adı ("Cuma"), değilse null
+function tahminDisi(s, gunler) {
+  for (const [ad, i] of [['cumartesi', 6], ['pazartesi', 1], ['salı', 2], ['sali', 2], ['çarşamba', 3], ['carsamba', 3], ['perşembe', 4], ['persembe', 4], ['cuma', 5], ['pazar', 0]]) {
+    if (s.includes(ad)) return gunler.some((x) => x.fark >= 0 && new Date(x.tarih + 'T12:00:00').getDay() === i) ? null : GUN_ADI[i]
+  }
+  return null
+}
+
+const gunBasligi = (g) => (g.fark >= -1 && g.fark <= 1 ? `${buyukHarf(g.ad)} (${g.gunAdi})` : g.gunAdi)
+
+const EK_KONULAR = [
+  ['yardim', /neler sor|ne sorabil|yardım|yardim|nasıl kullan|nasil kullan|komut|neler yapabil/],
+  ['ilac', /ilaç|ilac|püskürt|puskurt|zirai mücadele/],
+  ['gubre', /gübre|gubre/],
+  ['bicim', /biç|bicim|biçme|hasat|toplayay|toplama|balya|ot kes/],
+  ['don', /(^|\s)don(\s|$|[?.,!])|don var|don ol|dondur|ayaz|kırağı|kiragi|buz tut/],
+  ['hastalik', /hastal|mantar|leke|kurt|böcek|bocek|zararlı|zararli|çürü|curu/],
+  ['su_miktari', /ne kadar su|kaç ton|kac ton|su ihtiyac|buharlaş|buharlas|kaç litre|kac litre/],
+  ['toprak', /toprak nem|toprağın nem|topragin nem|toprak kuru|toprak ıslak|toprak islak|toprak ne durumda/],
+  ['sulama', /sula|su ver|sulayay|sulama/],
+  ['ruzgar', /rüzgar|rüzgâr|ruzgar|fırtına|firtina|esinti|eser mi/],
+  ['yagmur_zaman', /yağmur|yagmur|yağış|yagis|yağacak|yagacak|yağar|yagar|ıslan|islan|sağanak|saganak|dolu/],
+  ['haftalik', /hafta|5 gün|beş gün|bes gun|günlük tahmin|önümüzdeki gün|onumuzdeki gun|tahmin/],
+  ['gecmis', /(^|\s)(dün|dun)(\s|$|[?.,!])|geçen gece|gecen gece|evvelsi gün/],
+  ['nem', /(^|\s)nem(\s|$|[?.,!])|nemli|rutubet|hava nemi/],
+  ['sicaklik', /sıcaklık|sicaklik|derece|sıcak|sicak|serin|soğuk|soguk|hava nasıl|hava nasil|hava durumu|hava/],
+]
+
+function ekKonuBul(s) {
+  for (const [konu, re] of EK_KONULAR) if (re.test(s)) return konu
+  return 'genel'
+}
+
+// Her ek cevap: { yazi: [satırlar], ses: "kısa okunacak metin", nedenler?: [...] }
+const EK = {
+  yardim: () => ({
+    yazi: ['Bana tarlanla ilgili şunları sorabilirsin (sesli ya da yazılı):', '',
+      '❄ "Bu gece don var mı?"', '💧 "Sulayayım mı?" · "Ne kadar su lazım?" · "Toprak nemi ne durumda?"',
+      '🧪 "Ne zaman ilaç atayım?" · "Yarın ilaç atabilir miyim?"', '🌿 "Gübre atayım mı?"', '🚜 "Ne zaman biçeyim?" · "Hasat için hava uygun mu?"',
+      '🌧 "Ne zaman yağmur yağacak?"', '🌡 "Yarın hava kaç derece?" · "Cuma hava nasıl?"', '🌬 "Rüzgâr nasıl?"',
+      '📅 "Bu hafta hava nasıl?"', '🕓 "Dün gece kaç derece oldu?"', '🍄 "Hastalık riski var mı?"'],
+    ses: 'Bana don, sulama, ilaçlama, gübre, biçim, yağmur, sıcaklık, rüzgâr ve hastalık hakkında soru sorabilirsin. Örneğin: ne zaman ilaç atayım, ya da yarın hava kaç derece.',
+  }),
+
+  sicaklik: (hava, gunler, s) => {
+    const g = gunSec(s, gunler) || gunler.find((x) => x.fark === 0)
+    const simdi = g.fark === 0 ? `Şu an ${C(hava.anlik)}. ` : ''
+    const yag = g.yagis >= 0.2 ? `${mm(g.yagis)} yağış ${g.fark < 0 ? 'düştü' : `bekleniyor (en yüksek olasılık %${g.olasilik})`}.` : `Yağış ${g.fark < 0 ? 'olmadı' : 'beklenmiyor'}.`
+    const ozet = `${simdi}${gunBasligi(g)} en düşük ${C(g.min)}, en yüksek ${C(g.max)} (en sıcak ${g.enSicakSaat}). ${yag}`
+    return { yazi: [ozet, `Rüzgâr en fazla ${r1(g.ruzgar)} km/s, ortalama nem %${Math.round(g.nem)}.`], ses: ozet }
+  },
+
+  gecmis: (hava, gunler, s) => {
+    const secilen = gunSec(s, gunler)
+    const g = secilen && secilen.fark < 0 ? secilen : gunler.find((x) => x.fark === -1)
+    // O gece: o gün 18:00 – ertesi gün 08:00 arası en soğuk an
+    const ertesi = gunler.find((y) => y.fark === g.fark + 1)?.tarih
+    const gece = hava.saatler.filter((x) => (x.t.slice(0, 10) === g.tarih && +x.t.slice(11, 13) >= 18) || (x.t.slice(0, 10) === ertesi && +x.t.slice(11, 13) <= 8))
+    const enSoguk = gece.length ? gece.reduce((a, b) => (b.sicaklik < a.sicaklik ? b : a)) : null
+    const ozet = `${gunBasligi(g)} en düşük ${C(g.min)}, en yüksek ${C(g.max)} oldu. ${g.yagis >= 0.2 ? `Toplam ${mm(g.yagis)} yağış düştü.` : 'Yağış olmadı.'}`
+    const gecesi = enSoguk && `O gece en soğuk an ${saat(enSoguk.t)}: ${C(enSoguk.sicaklik)}.`
+    return { yazi: [ozet, gecesi || ''], ses: [ozet, gecesi].filter(Boolean).join(' ') }
+  },
+
+  yagmur_zaman: (hava, gunler, s) => {
+    const g = gunSec(s, gunler)
+    if (g && g.fark >= 0) {
+      const yagisli = g.saatler.filter((x) => x.yagis >= 0.2)
+      const ozet = yagisli.length
+        ? `${gunBasligi(g)} ${mm(g.yagis)} yağmur bekleniyor, en çok saat ${saat(yagisli[0].t)} ile ${bitis(yagisli.at(-1).t)} arası (olasılık %${g.olasilik}).`
+        : `${gunBasligi(g)} yağmur beklenmiyor (en yüksek olasılık %${g.olasilik}).`
+      return { yazi: [ozet], ses: ozet }
+    }
+    const ilk = hava.saatler.slice(hava.simdi).find((x) => x.yagis >= 0.2 && (x.yagisOlasilik ?? 100) >= 40)
+    const gelecek = gunler.filter((x) => x.fark >= 0)
+    if (!ilk) {
+      const ozet = `Önümüzdeki ${gelecek.length} günde kayda değer yağmur beklenmiyor (en yüksek olasılık %${Math.max(...gelecek.map((x) => x.olasilik))}).`
+      return { yazi: [ozet], ses: ozet }
+    }
+    const ilkGun = gunler.find((x) => x.tarih === ilk.t.slice(0, 10))
+    const ozet = `İlk yağmur ${ilkGun.ad} ${saat(ilk.t)} civarı bekleniyor (olasılık %${ilk.yagisOlasilik}). ${gelecek.length} günde toplam ${mm(toplam(gelecek, (x) => x.yagis))}.`
+    return { yazi: [ozet, '', ...gelecek.filter((x) => x.yagis >= 0.2).map((x) => `• ${buyukHarf(x.ad)}: ${mm(x.yagis)} (%${x.olasilik})`)], ses: ozet }
+  },
+
+  // İlaçlama penceresi: gündüz, rüzgâr ≤ 15 km/s, 8–27 °C, o saatte yağış yok ve sonraki 6 saatte < 0,5 mm
+  ilac: (hava, gunler, s) => {
+    const g = gunSec(s, gunler)
+    const h = hava.saatler
+    const son = Math.min(h.length, hava.simdi + 72)
+    const gunduz = (x) => +x.t.slice(11, 13) >= 6 && +x.t.slice(11, 13) <= 20
+    const uygun = (i) => {
+      const x = h[i]
+      return gunduz(x) && x.ruzgar <= 15 && x.sicaklik >= 8 && x.sicaklik <= 27 && x.yagis < 0.1 && (x.yagisOlasilik ?? 0) < 40 &&
+        toplam(h.slice(i, i + 6), (y) => y.yagis) < 0.5
+    }
+    const bloklar = []
+    for (let i = hava.simdi; i < son; i++) {
+      if ((g && h[i].t.slice(0, 10) !== g.tarih) || !uygun(i)) continue
+      const b = bloklar.at(-1)
+      if (b && b.bit === i - 1) b.bit = i
+      else bloklar.push({ bas: i, bit: i })
+    }
+    const iyi = bloklar.filter((b) => b.bit - b.bas >= 1)
+    const nedenler = ['Kural: gündüz, rüzgâr en fazla 15 km/s (ilaç sürüklenmesin), sıcaklık 8–27 °C, o saatte ve sonraki 6 saatte yağmur yok (ilaç yıkanmasın)']
+    if (!iyi.length) {
+      const aralik = h.slice(hava.simdi, son).filter((x) => gunduz(x) && (!g || x.t.slice(0, 10) === g.tarih))
+      const engel = [
+        [aralik.filter((x) => x.ruzgar > 15).length, 'rüzgâr sert'],
+        [aralik.filter((x) => x.yagis >= 0.1 || (x.yagisOlasilik ?? 0) >= 40).length, 'yağmur var ya da olası'],
+        [aralik.filter((x) => x.sicaklik < 8).length, 'hava çok soğuk'],
+        [aralik.filter((x) => x.sicaklik > 27).length, 'hava çok sıcak'],
+      ].sort((a, b) => b[0] - a[0])[0]
+      const ozet = `${g ? gunBasligi(g) : 'Önümüzdeki 3 günde'} ilaçlamaya uygun 2 saatlik bir aralık yok; en büyük engel: ${engel[1]}.`
+      return { yazi: [ozet, '👉 Yeni tahmin gelince tekrar sor, yeniden bakarım.'], ses: ozet, nedenler }
+    }
+    const en = iyi[0]
+    const parca = h.slice(en.bas, en.bit + 1)
+    const gunAd = (i) => gunler.find((x) => x.tarih === h[i].t.slice(0, 10)).ad
+    const ozet = `İlaç için en uygun zaman ${gunAd(en.bas)} ${saat(h[en.bas].t)}–${bitis(h[en.bit].t)} arası.`
+    const detay = `Rüzgâr ${r1(Math.min(...parca.map((x) => x.ruzgar)))}–${r1(Math.max(...parca.map((x) => x.ruzgar)))} km/s, sıcaklık ${C(Math.min(...parca.map((x) => x.sicaklik)))} ile ${C(Math.max(...parca.map((x) => x.sicaklik)))} arası, sonraki 6 saatte yağmur yok.`
+    const diger = iyi.slice(1, 3).map((b) => `${gunAd(b.bas)} ${saat(h[b.bas].t)}–${bitis(h[b.bit].t)}`)
+    return {
+      yazi: [ozet, detay, diger.length ? `Diğer uygun aralıklar: ${diger.join(', ')}.` : '', '⚠ İlacın etiketindeki koşullara ve mühendisinin önerisine uy.'],
+      ses: `İlaç için en uygun zaman ${gunAd(en.bas)} saat ${+h[en.bas].t.slice(11, 13)} ile ${+h[en.bit].t.slice(11, 13) + 1} arası. Rüzgâr hafif, saatte en fazla ${Math.round(Math.max(...parca.map((x) => x.ruzgar)))} kilometre; sonraki 6 saatte yağmur yok.`,
+      nedenler,
+    }
+  },
+
+  // Biçim/hasat: art arda kuru günler (yonca için 3, diğerleri için 2)
+  bicim: (hava, gunler, s, profil) => {
+    const n = profil.urun === 'yonca' ? 3 : 2
+    const gelecek = gunler.filter((x) => x.fark >= 0)
+    const kuru = (x) => x.yagis < 1 && x.olasilik < 50
+    let bas = -1
+    for (let i = 0; i + n <= gelecek.length; i++) if (gelecek.slice(i, i + n).every(kuru)) { bas = i; break }
+    const isi = profil.urun === 'yonca' ? 'Biçim' : 'Hasat'
+    const nedenler = [`Kural: ${n} gün art arda yağış 1 mm'den az ve olasılık %50'nin altında${profil.urun === 'yonca' ? ' (biçilen yonca tarlada kurur, yağmur yerse kalitesi düşer)' : ''}`,
+      ...gelecek.map((x) => `${buyukHarf(x.ad)}: ${x.yagis >= 0.2 ? mm(x.yagis) : 'yağış yok'} (%${x.olasilik})`)]
+    if (bas < 0) {
+      const ozet = `Önümüzdeki ${gelecek.length} günde ${n} gün art arda kuru hava yok. ${isi} için şimdilik bekle.`
+      return { yazi: [ozet], ses: ozet, nedenler }
+    }
+    const ozet = `${isi} için uygun: ${gelecek[bas].ad} başlarsan ${n} gün kuru hava var.`
+    return { yazi: [ozet, `👉 ${buyukHarf(gelecek[bas].ad)} sabah çiy kalkınca başla.`], ses: ozet, nedenler }
+  },
+
+  gubre: (hava, gunler) => {
+    const uc = gunler.filter((x) => x.fark >= 0 && x.fark <= 2)
+    const top = toplam(uc, (x) => x.yagis)
+    const yagisli = uc.filter((x) => x.yagis >= 0.2)
+    const nedenler = [`3 günde beklenen yağış: ${mm(top)}`, 'Kural: 2–15 mm hafif yağmur gübreyi toprağa işler; 20 mm üstü sağanak yıkayıp götürür']
+    let ozet, oneri
+    if (top > 20) { ozet = `3 gün içinde ${mm(top)} sağanak bekleniyor; gübre yıkanabilir.`; oneri = 'Yağmur geçtikten sonra at.' }
+    else if (top >= 2) { ozet = `${buyukHarf(yagisli[0].ad)} ${mm(yagisli[0].yagis)} hafif yağmur bekleniyor; gübre için iyi zaman.`; oneri = 'Gübreyi yağmurdan önce at, yağmur toprağa işlesin.' }
+    else { ozet = '3 gün içinde yağmur beklenmiyor.'; oneri = 'Gübre atarsan ardından sula, yoksa toprağa işlemez.' }
+    return { yazi: [ozet, `👉 ${oneri}`], ses: `${ozet} ${oneri}`, nedenler }
+  },
+
+  ruzgar: (hava, gunler, s) => {
+    const g = gunSec(s, gunler)
+    const liste = g ? [g] : gunler.filter((x) => x.fark >= 0)
+    const sert = liste.filter((x) => x.ruzgar > 30)
+    const ozet = g
+      ? `${gunBasligi(g)} rüzgâr en fazla ${r1(g.ruzgar)} km/s.`
+      : `Şu an rüzgâr ${r1(hava.saatler[hava.simdi].ruzgar)} km/s. ${sert.length ? `${sert.map((x) => x.ad).join(', ')} sert rüzgâr (30 km/s üstü) bekleniyor.` : 'Önümüzdeki günlerde sert rüzgâr beklenmiyor.'}`
+    return {
+      yazi: [ozet, '', ...liste.map((x) => `• ${buyukHarf(x.ad)}: en fazla ${r1(x.ruzgar)} km/s`), sert.length ? '👉 Sert rüzgârda ilaçlama yapma, örtü ve fileleri sağlamlaştır.' : ''],
+      ses: ozet,
+    }
+  },
+
+  haftalik: (hava, gunler) => {
+    const gelecek = gunler.filter((x) => x.fark >= 0)
+    const satir = (x) => `• ${buyukHarf(x.ad)}: ${Math.round(x.min)}° / ${Math.round(x.max)}°${x.yagis >= 0.2 ? `, 🌧 ${mm(x.yagis)}` : ''}${x.ruzgar > 30 ? ', 🌬 sert rüzgâr' : ''}`
+    const enSoguk = gelecek.reduce((a, b) => (b.min < a.min ? b : a))
+    const yagisli = gelecek.filter((x) => x.yagis >= 0.2)
+    const ozet = `Önümüzdeki ${gelecek.length} günde en soğuk gün ${enSoguk.ad}, ${C(enSoguk.min)}. ${yagisli.length ? `Yağmur: ${yagisli.map((x) => x.ad).join(', ')}.` : 'Yağmur beklenmiyor.'}`
+    return { yazi: [ozet, '', ...gelecek.map(satir)], ses: ozet }
+  },
+
+  nem: (hava, gunler) => {
+    const b = gunler.find((x) => x.fark === 0)
+    const ozet = `Hava nemi şu an %${Math.round(hava.saatler[hava.simdi].nem)}, bugün ortalama %${Math.round(b.nem)}.`
+    const ek = b.nem >= 80 ? 'Nem yüksek: mantar hastalıkları için uygun ortam, yaprakları kontrol et.' : b.nem <= 40 ? 'Hava kuru: buharlaşma fazla, toprak çabuk kurur.' : 'Nem normal seviyede.'
+    return { yazi: [ozet, ek], ses: `${ozet} ${ek}` }
+  },
+
+  toprak: (hava) => {
+    const h = hava.saatler
+    const simdi = h[hava.simdi].toprakNem, once = h[Math.max(0, hava.simdi - 48)].toprakNem
+    if (simdi == null) return { yazi: ['Bu konum için toprak nemi verisi yok.'], ses: 'Bu konum için toprak nemi verisi yok.' }
+    const yuzde = Math.round(simdi * 100), fark = Math.round((simdi - (once ?? simdi)) * 100)
+    const durum = simdi < 0.15 ? 'kuru' : simdi < 0.25 ? 'orta' : 'nemli'
+    const ozet = `Toprağın 3–9 cm katmanında nem %${yuzde} (hacimce), yani ${durum}. Son 2 günde ${fark === 0 ? 'değişmedi' : fark > 0 ? `%${fark} arttı` : `%${-fark} azaldı`}.`
+    return { yazi: [ozet], ses: ozet.replace('3–9 cm katmanında', 'üst katmanında').replace(' (hacimce)', ''), nedenler: ['Kaynak: Open-Meteo toprak nemi modeli (ölçüm değil, tahmin); kabaca %15 altı kuru, %25 üstü nemli'] }
+  },
+
+  // Su ihtiyacı: referans buharlaşma (ET0) eksi beklenen yağış, 3 gün. 1 mm = dönüm başına 1 ton su
+  su_miktari: (hava, gunler) => {
+    const uc = gunler.filter((x) => x.fark >= 0 && x.fark <= 2)
+    const et = toplam(uc, (x) => x.et0), yag = toplam(uc, (x) => x.yagis)
+    const acik = Math.max(0, et - yag)
+    const ozet = `Önümüzdeki 3 günde toprak ve bitkiden yaklaşık ${mm(et)} su buharlaşacak, ${mm(yag)} yağmur bekleniyor. Açık ${mm(acik)}, yani dönüm başına yaklaşık ${r1(acik)} ton su.`
+    return {
+      yazi: [ozet, acik < 1 ? '👉 Şimdilik ek suya gerek görünmüyor.' : '👉 Bu açığı sulamayla kapat; bitkinin dönemine göre biraz artıp azalabilir.'],
+      ses: ozet, nedenler: ['ET0 (referans buharlaşma) Open-Meteo\'dan; gerçek bitki tüketimi ürüne ve döneme göre bunun %50–110\'u kadar', '1 mm su = dönüm başına 1 ton (1000 litre)'],
+    }
+  },
+}
+
 export function cevapYaz(hava, profil, soru) {
+  const s = (soru || '').toLocaleLowerCase('tr-TR')
+  const ekKonu = ekKonuBul(s)
+  if (EK[ekKonu]) {
+    const urun = URUNLER[profil.urun]
+    const gunler = gunlereBol(hava)
+    const disari = ['sicaklik', 'yagmur_zaman', 'ilac', 'ruzgar'].includes(ekKonu) && tahminDisi(s, gunler)
+    const sonGun = gunler.at(-1).gunAdi
+    const c = disari
+      ? { yazi: [`${disari} için henüz tahmin yok; elimdeki tahmin ${sonGun} gününe kadar. ${sonGun} sonrasını bir iki gün sonra tekrar sor.`], ses: `${disari} için henüz tahmin yok, tahmin ${sonGun} gününe kadar.` }
+      : EK[ekKonu](hava, gunler, s, profil)
+    const yazi = [`🌱 ${urun.ad} · ${urun.donemler[profil.donem].ad}`, '', ...c.yazi, ...(c.nedenler?.length ? ['', 'Neden?', ...c.nedenler.map((n) => `• ${n}`)] : [])].join('\n')
+    return { konu: ekKonu, yazi: yazi.replace(/\n{3,}/g, '\n\n').trim(), ses: sesMetni(c.ses) }
+  }
+  // Don, hastalık, sulama ve genel özet: sitedeki risk kurallarının cevabı (eski davranış)
+  return riskCevabi(hava, profil, ekKonu === 'genel' ? soru : ekKonu)
+}
+
+function riskCevabi(hava, profil, soru) {
   const konu = konuBul(soru)
   const { liste, oncelikli } = riskleriHesapla(hava, profil, null)
   const urun = URUNLER[profil.urun]
