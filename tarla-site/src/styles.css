@@ -724,7 +724,15 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .ap-ajan.yuksek { background: #ffeedb; }
 .ap-ajan.kritik { background: #ffe5e3; }
 .ap-etiket { font-size: 0.72rem; font-weight: 600; color: var(--ap-ikincil); text-transform: uppercase; letter-spacing: 0.04em; }
-.ap-ajan p { margin: 6px 0 12px; font-size: 1.02rem; line-height: 1.45; font-weight: 500; }
+.ap-ajan-ust { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ap-ajan .ap-ajan-metin { margin: 10px 0 8px; font-size: 1.05rem; line-height: 1.45; font-weight: 600; letter-spacing: -0.01em; }
+.ap-ajan .ap-ajan-oneri { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.7); font-size: 0.92rem; line-height: 1.45; }
+.ap-ajan-alt { display: flex; gap: 8px; align-items: center; }
+.ap-neden-dugme {
+  padding: 8px 14px; border-radius: 980px; border: 0; cursor: pointer;
+  background: rgba(255, 255, 255, 0.75); color: var(--ap-yazi); font: inherit; font-weight: 600; font-size: 0.86rem;
+}
+.ap-ajan-neden { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0, 0, 0, 0.08); }
 .ap-ses {
   padding: 8px 14px; border-radius: 980px; border: 0; cursor: pointer;
   background: var(--ap-yazi); color: #fff; font: inherit; font-weight: 600; font-size: 0.86rem;
@@ -784,3 +792,74 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
   .ap .kaynak { display: none; }
   .leaflet-bottom.leaflet-right { bottom: 58vh; }
 }
+
+/* ================= Açıklanabilirlik ================= */
+.ap-profil-esik { display: block; margin-top: 2px; font-style: normal; font-weight: 400; font-size: 0.78rem; color: var(--ap-ikincil); }
+.ap-alt-baslik { display: block; margin: 12px 0 6px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ap-ikincil); }
+.ap-oneri-kutu { padding: 10px 12px; border-radius: 12px; background: rgba(0, 113, 227, 0.08); }
+.ap-oneri-kutu .ap-alt-baslik { margin-top: 0; color: var(--ap-mavi); }
+.ap-oneri-kutu p { margin: 0; font-size: 0.9rem; line-height: 1.45; font-weight: 500; }
+.ap-nedenler { margin: 0; padding-left: 18px; font-size: 0.84rem; line-height: 1.5; color: #3a3a3c; }
+.ap-nedenler li + li { margin-top: 3px; }
+
+/* Don hesabı */
+.ap-hesap { margin-top: 4px; padding: 4px 12px 10px; border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+.ap-hesap-satir { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; font-size: 0.84rem; border-bottom: 1px solid var(--ap-ayirac); }
+.ap-hesap-satir span { color: #3a3a3c; }
+.ap-hesap-satir b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ap-hesap-satir.toplam b, .ap-hesap-satir.toplam span { font-weight: 700; color: var(--ap-yazi); }
+.ap-hesap-satir.esik { border-bottom: 0; }
+.ap-hesap-satir.esik b { color: #c93400; }
+.ap-hesap-sonuc { margin: 4px 0 0; font-size: 0.82rem; font-weight: 600; color: var(--ap-yazi); }
+
+/* Güven */
+.ap-guven { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(118, 118, 128, 0.08); }
+.ap-guven p { margin: 0; font-size: 0.82rem; line-height: 1.45; color: #3a3a3c; }
+.ap-guven p b { color: var(--ap-yazi); }
+.ap-guven-cubuk { display: flex; gap: 2px; align-items: flex-end; padding-top: 3px; flex: none; }
+.ap-guven-cubuk i { display: block; width: 4px; border-radius: 2px; background: #c7c7cc; }
+.ap-guven-cubuk i:nth-child(1) { height: 6px; } .ap-guven-cubuk i:nth-child(2) { height: 10px; } .ap-guven-cubuk i:nth-child(3) { height: 14px; }
+.ap-guven.dusuk .ap-guven-cubuk i:nth-child(1),
+.ap-guven.orta .ap-guven-cubuk i:nth-child(-n + 2),
+.ap-guven.yuksek .ap-guven-cubuk i { background: var(--ap-mavi); }
+
+/* Geri bildirim */
+.ap-oy { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 12px; font-size: 0.82rem; color: var(--ap-ikincil); }
+.ap-oy span { flex-basis: 100%; margin-bottom: 2px; }
+.ap-oy button { padding: 6px 12px; border-radius: 980px; border: 1px solid var(--ap-ayirac); background: #fff; cursor: pointer; font: inherit; font-size: 0.82rem; color: var(--ap-yazi); }
+.ap-oy-tamam { margin: 12px 0 0; font-size: 0.82rem; color: #1f8f4e; }
+
+/* Dört risk ızgarası */
+.ap-risk-izgara { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+.ap-risk-kart {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px; border-radius: 14px;
+  border: 0; cursor: pointer; text-align: left; font: inherit; color: var(--ap-yazi); background: #e8f7ec;
+  transition: transform 0.15s ease;
+}
+.ap-risk-kart:active { transform: scale(0.98); }
+.ap-risk-kart-ust { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: #3a3a3c; }
+.ap-risk-kart-ust i { font-style: normal; }
+.ap-risk-kart b { font-size: 1.05rem; color: #1f8f4e; }
+.ap-risk-kart small { font-size: 0.72rem; color: var(--ap-ikincil); }
+.ap-risk-kart.orta { background: #fff7d6; } .ap-risk-kart.orta b { color: #a05a00; }
+.ap-risk-kart.yuksek { background: #ffeedb; } .ap-risk-kart.yuksek b { color: #c93400; }
+.ap-risk-kart.kritik { background: #ffe5e3; } .ap-risk-kart.kritik b { color: #d70015; }
+
+.ap-gun small { font-size: 0.7rem; color: var(--ap-ikincil); font-variant-numeric: tabular-nums; }
+.ap-esik-not { margin: -6px 0 14px; font-size: 0.78rem; line-height: 1.45; color: var(--ap-ikincil); }
+.ap-sozluk { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: rgba(0, 113, 227, 0.06); font-size: 0.8rem; line-height: 1.45; color: #3a3a3c; }
+
+/* Riskler sekmesi */
+.ap-simge { font-style: normal; margin-right: 8px; }
+.ap-risk-ic { padding: 0 14px 14px; }
+.ap-risk-ic .ap-risk-ozet { margin: 0 0 10px; font-size: 0.94rem; line-height: 1.45; font-weight: 500; }
+.ap-risk-ic .ap-kaynak { margin: 10px 0 0; }
+.ap-ajan .ap-rozet { background: rgba(255, 255, 255, 0.75); color: var(--ap-yazi); }
+
+/* Örnek tarla düğmesi */
+.ap-ornek {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin-top: 10px;
+  padding: 12px 14px; border-radius: 14px; border: 1px dashed rgba(31, 143, 78, 0.5); cursor: pointer;
+  background: rgba(52, 199, 89, 0.08); color: #1f8f4e; font: inherit; font-weight: 600; text-align: left;
+}
+.ap-ornek span { font-weight: 400; font-size: 0.8rem; color: var(--ap-ikincil); }

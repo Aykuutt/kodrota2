@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import UyduView from './UyduView.jsx'
-import { havaGetir, riskleriHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI } from './risk.js'
+import { havaGetir, riskleriHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI, GUVEN_ADI } from './risk.js'
 import { URUNLER, SULAMA, EKIPMAN, onerilenDonem, varsayilanProfil, profilOku, profilYaz } from './urunler.js'
 import { tarlaAnalizi } from './tarlaAnalizi.js'
 
@@ -150,6 +150,9 @@ function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
 }
 
 // ---------- Özet ----------
+const sayi = (v) => (Math.round(v * 10) / 10).toLocaleString('tr-TR')
+const RISK_SIMGE = { don: '❄', hastalik: '🍂', yagmur: '☂', sulama: '💧' }
+
 function Seslendir({ metin }) {
   const [konusuyor, setKonusuyor] = useState(false)
   useEffect(() => () => window.speechSynthesis?.cancel(), [])
@@ -170,39 +173,157 @@ function Seslendir({ metin }) {
   return <button className="ap-ses" onClick={tikla}>{konusuyor ? '■ Durdur' : '▶ Sesli dinle'}</button>
 }
 
-function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil }) {
+// Ajan ne kadar emin, ve neden
+function Guven({ guven }) {
+  if (!guven) return null
+  return (
+    <div className={`ap-guven ${guven.seviye}`}>
+      <span className="ap-guven-cubuk"><i /><i /><i /></span>
+      <p><b>Ne kadar eminim: {GUVEN_ADI[guven.seviye]}.</b> {guven.neden}</p>
+    </div>
+  )
+}
+
+// Don hesabı adım adım: hava sıcaklığından bitki seviyesine, oradan eşiğe
+function DonHesabi({ risk }) {
+  if (!risk.hesap || risk.esik?.t10 == null) return null
+  const { t10, t90 } = risk.esik
+  const etkin = risk.hesap.at(-1).deger
+  return (
+    <div className="ap-hesap">
+      <span className="ap-alt-baslik">Hesap nasıl yapıldı?</span>
+      {risk.hesap.map((h) => (
+        <div key={h.ad} className={`ap-hesap-satir${h.toplam ? ' toplam' : ''}`}>
+          <span>{h.ad}</span>
+          <b>{sayi(h.deger)} °C</b>
+        </div>
+      ))}
+      <div className="ap-hesap-satir esik">
+        <span>Zarar eşiği (dönemine göre)</span>
+        <b>{sayi(t10)} °C</b>
+      </div>
+      <p className="ap-hesap-sonuc">
+        {etkin <= (t90 ?? t10 - 3)
+          ? <>Bitki seviyesi ağır zarar eşiğinin ({sayi(t90 ?? t10 - 3)} °C) altında.</>
+          : etkin <= t10
+            ? <>Bitki seviyesi eşiğin {sayi(t10 - etkin)} °C altında: zarar başlar.</>
+            : <>Bitki seviyesi eşiğin {sayi(etkin - t10)} °C üstünde.</>}
+      </p>
+    </div>
+  )
+}
+
+// İşine yaradı mı? Uyarıların isabetini ölçmek için (şimdilik bu tarayıcıda saklanır)
+function GeriBildirim({ risk }) {
+  const anahtar = `oy:${risk.id}:${new Date().toISOString().slice(0, 10)}`
+  const [oy, setOy] = useState(() => localStorage.getItem(anahtar))
+  const ver = (o) => {
+    localStorage.setItem(anahtar, o)
+    try {
+      const liste = JSON.parse(localStorage.getItem('geriBildirimler') || '[]')
+      liste.push({ t: new Date().toISOString(), risk: risk.id, seviye: risk.seviye, oy: o })
+      localStorage.setItem('geriBildirimler', JSON.stringify(liste.slice(-200)))
+    } catch {}
+    setOy(o)
+  }
+  if (oy) return <p className="ap-oy-tamam">Teşekkürler, cevabını kaydettik. Uyarıları buna göre iyileştireceğiz.</p>
+  return (
+    <div className="ap-oy">
+      <span>Bu bilgi işine yaradı mı?</span>
+      <button onClick={() => ver('evet')}>👍 Evet</button>
+      <button onClick={() => ver('hayir')}>👎 Hayır</button>
+    </div>
+  )
+}
+
+// Bir riskin tam açıklaması: durum, ne yapmalı, neden, hesap, güven, kaynak
+function RiskAciklama({ risk, oyla = true }) {
+  return (
+    <>
+      {risk.oneri && (
+        <div className="ap-oneri-kutu">
+          <span className="ap-alt-baslik">Ne yapmalı?</span>
+          <p>{risk.oneri}</p>
+        </div>
+      )}
+      <span className="ap-alt-baslik">Neden böyle diyorum?</span>
+      <ul className="ap-nedenler">{risk.nedenler.map((n) => <li key={n}>{n}</li>)}</ul>
+      {risk.id === 'don' && <DonHesabi risk={risk} />}
+      <Guven guven={risk.guven} />
+      {risk.kaynak && <p className="ap-kaynak">Kaynak: {risk.kaynak}</p>}
+      {oyla && <GeriBildirim risk={risk} />}
+    </>
+  )
+}
+
+function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil, onRisk }) {
+  const [neden, setNeden] = useState(false)
   if (havaHata) return <p className="ap-hata">{havaHata}</p>
   if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
   const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
   const don = liste[0]
   const urun = URUNLER[profil.urun]
+  const d = urun.donemler[profil.donem]
   const notlar = tarlaNotlari(analiz, profil)
   const s = hava.saatler[hava.simdi]
-  const sesMetni = [ad ? `Merhaba ${ad}.` : 'Merhaba.', oncelikli.ozet, ...liste.filter((r) => r !== oncelikli).map((r) => `${r.ad}: ${r.ozet}`)].join(' ')
+  const sesMetni = [
+    ad ? `Merhaba ${ad}.` : 'Merhaba.',
+    oncelikli.ozet, oncelikli.oneri,
+    ...liste.filter((r) => r !== oncelikli).map((r) => `${r.ad}: ${r.ozet}`),
+  ].filter(Boolean).join(' ')
 
   return (
     <div className="ap-ozet">
       <button className="ap-profil" onClick={onProfil}>
-        <span>{urun.ad} · {urun.donemler[profil.donem].ad}</span>
-        <b>Profili düzenle ›</b>
+        <span>
+          {urun.ad} · {d.ad}
+          {d.t10 != null && <i className="ap-profil-esik">Don eşiği {sayi(d.t10)} °C</i>}
+        </span>
+        <b>Düzenle ›</b>
       </button>
 
       <div className={`ap-ajan ${oncelikli.seviye}`}>
-        <span className="ap-etiket">Tarla Ajanı diyor ki</span>
-        <p>{oncelikli.ozet}</p>
-        <Seslendir metin={sesMetni} />
+        <div className="ap-ajan-ust">
+          <span className="ap-etiket">Tarla Ajanı diyor ki</span>
+          <span className="ap-rozet">{RISK_SIMGE[oncelikli.id]} {oncelikli.ad} · {oncelikli.seviyeAdi || SEVIYE_ADI[oncelikli.seviye]}</span>
+        </div>
+        <p className="ap-ajan-metin">{oncelikli.ozet}</p>
+        {oncelikli.oneri && <p className="ap-ajan-oneri"><b>Ne yapmalı:</b> {oncelikli.oneri}</p>}
+        <div className="ap-ajan-alt">
+          <Seslendir metin={sesMetni} />
+          <button className="ap-neden-dugme" onClick={() => setNeden(!neden)}>{neden ? 'Gizle' : 'Neden?'}</button>
+        </div>
+        {neden && <div className="ap-ajan-neden"><RiskAciklama risk={oncelikli} /></div>}
       </div>
 
-      <h3 className="ap-baslik">Don takvimi <span>4 gün · {urun.ad}</span></h3>
+      <h3 className="ap-baslik">Dört risk <span>dokun, ayrıntıyı gör</span></h3>
+      <div className="ap-risk-izgara">
+        {liste.map((r) => (
+          <button key={r.id} className={`ap-risk-kart ${r.seviye}`} onClick={() => onRisk(r.id)}>
+            <span className="ap-risk-kart-ust"><i>{RISK_SIMGE[r.id]}</i>{r.ad}</span>
+            <b>{r.seviyeAdi || SEVIYE_ADI[r.seviye]}</b>
+            <small>Güven: {GUVEN_ADI[r.guven?.seviye] || '–'}</small>
+          </button>
+        ))}
+      </div>
+
+      <h3 className="ap-baslik">Don takvimi <span>4 gün · bitki seviyesi</span></h3>
       <div className="ap-gunler">
         {don.gunler.map((g) => (
           <div key={g.tarih} className={`ap-gun ${g.seviye}`}>
             <span>{g.etiket}</span>
             <b>{Math.round(g.en.sicaklik)}°</b>
+            <small>bitki {Math.round(g.etkin)}°</small>
             <i>{SEVIYE_ADI[g.seviye]}</i>
           </div>
         ))}
       </div>
+      {d.t10 != null && (
+        <p className="ap-esik-not">
+          Büyük sayı en düşük hava sıcaklığı, küçük sayı bitkinin olduğu seviyede tahmini sıcaklık.
+          {' '}{d.ad} döneminde zarar <b>{sayi(d.t10)} °C</b>{d.t90 != null && <>, ağır zarar <b>{sayi(d.t90)} °C</b></>} ve altında başlar.
+        </p>
+      )}
 
       <div className="ap-olcum">
         <div><span>Şu an</span><b>{Math.round(hava.anlik)} °C</b></div>
@@ -222,6 +343,7 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil }) {
               </div>
             ))}
           </div>
+          <p className="ap-sozluk"><b>NDVI</b> uydudan ölçülen bitki yeşilliğidir: 0'a yakınsa çıplak toprak, 1'e yakınsa gür ve sağlıklı bitki.</p>
         </>
       )}
       <p className="ap-kaynak">{HAVA_KAYNAK}. Uydu: Copernicus Sentinel-2.</p>
@@ -229,24 +351,27 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, onProfil }) {
   )
 }
 
-function RiskPaneli({ hava, havaHata, profil, analiz }) {
+function RiskPaneli({ hava, havaHata, profil, analiz, acik }) {
   if (havaHata) return <p className="ap-hata">{havaHata}</p>
   if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
   const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
+  const ilkAcik = acik || oncelikli.id
   return (
     <div className="ap-riskler">
+      <p className="ap-ikincil">Her riskte ne olduğunu, ne yapman gerektiğini ve bu sonuca hangi veriyle vardığımızı görürsün.</p>
       {liste.map((r) => (
-        <details key={r.id} className={`ap-risk ${r.seviye}`} open={r === oncelikli}>
+        <details key={r.id} className={`ap-risk ${r.seviye}`} open={r.id === ilkAcik}>
           <summary>
-            <b>{r.ad}</b>
+            <b><i className="ap-simge">{RISK_SIMGE[r.id]}</i>{r.ad}</b>
             <span className="ap-rozet">{r.seviyeAdi || SEVIYE_ADI[r.seviye]}</span>
           </summary>
-          <p>{r.ozet}</p>
-          <ul>{r.nedenler.map((n) => <li key={n}>{n}</li>)}</ul>
-          {r.kaynak && <p className="ap-kaynak">Eşik kaynağı: {r.kaynak}</p>}
+          <div className="ap-risk-ic">
+            <p className="ap-risk-ozet">{r.ozet}</p>
+            <RiskAciklama risk={r} />
+          </div>
         </details>
       ))}
-      <p className="ap-kaynak">{HAVA_KAYNAK}. Tahminler 2 m yükseklikteki hava içindir.</p>
+      <p className="ap-kaynak">{HAVA_KAYNAK}. Tahminler 2 m yükseklikteki hava içindir; bitki seviyesi düzeltmesi yaklaşıktır.</p>
     </div>
   )
 }
@@ -271,6 +396,8 @@ export default function CiftciPanel() {
   const [hava, setHava] = useState(null)
   const [havaHata, setHavaHata] = useState(null)
   const [sure, setSure] = useState(0)
+  const [riskAcik, setRiskAcik] = useState(null)
+  const [sekmeIstek, setSekmeIstek] = useState(null)
   const istek = useRef(0)
 
   const hazir = secim?.noktalar.length >= 3
@@ -325,6 +452,25 @@ export default function CiftciPanel() {
     }
   }
 
+  // Örnek tarla: uydu sunucusu yokken (şifre/ağ) de panel denenebilsin. Burdur ovasındaki hazır veri kullanılır.
+  const ornekGoster = async () => {
+    const no = ++istek.current
+    setHata(null); setHava(null); setHavaHata(null); setAnaliz(null)
+    try {
+      const v = await (await fetch('/uydu/sahne.json')).json()
+      const nokta = v.tarla.sinir.coordinates[0].slice(0, -1)
+      const merkez = [nokta.reduce((a, p) => a + p[0], 0) / nokta.length, nokta.reduce((a, p) => a + p[1], 0) / nokta.length]
+      const j = { ...v, tarla: { ...v.tarla, merkez }, anahtar: 'ornek-burdur', temel: '/uydu/', ornek: true }
+      if (no !== istek.current) return
+      havaGetir(merkez[1], merkez[0]).then((h) => no === istek.current && setHava(h)).catch((e) => no === istek.current && setHavaHata(e.message))
+      setSahne(j)
+      tarlaAnalizi(j, j.temel).then((a) => no === istek.current && setAnaliz(a)).catch(() => {})
+      setDurum('sonuc')
+    } catch {
+      setHata('Örnek tarla yüklenemedi.')
+    }
+  }
+
   const analizEt = () => {
     if (!hazir) return
     setSure(0)
@@ -367,11 +513,15 @@ export default function CiftciPanel() {
           key={sahne.anahtar}
           disVeri={sahne}
           temel={sahne.temel}
-          ust={ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
+          ust={sahne.ornek ? 'Örnek tarla · Burdur ovası' : ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}
           geri={{ onClick: () => setDurum('harita'), yazi: '← Başka tarla' }}
+          sekmeIstek={sekmeIstek}
           ekSekmeler={[
-            { id: 'ozet', ad: 'Özet', icerik: <OzetPaneli {...ortak} ad={ad} onProfil={() => setProfilAcik(true)} /> },
-            { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli {...ortak} /> },
+            {
+              id: 'ozet', ad: 'Özet',
+              icerik: <OzetPaneli {...ortak} ad={ad} onProfil={() => setProfilAcik(true)} onRisk={(id) => { setRiskAcik(id); setSekmeIstek({ id: 'riskler', n: Date.now() }) }} />,
+            },
+            { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli key={riskAcik} {...ortak} acik={riskAcik} /> },
           ]}
         />
         {profilSayfasi}
@@ -419,6 +569,7 @@ export default function CiftciPanel() {
         <button className="ap-dugme" disabled={!hazir} onClick={analizEt}>
           {hazir ? 'Tarlamı analiz et' : 'Önce tarlanı seç'}
         </button>
+        <button className="ap-ornek" onClick={ornekGoster}>Örnek tarlayı göster <span>Burdur ovası · hazır uydu verisi</span></button>
         <button className="ap-profil kucuk" onClick={() => setProfilAcik(true)}>
           <span>{URUNLER[profil.urun].ad} · {URUNLER[profil.urun].donemler[profil.donem].ad}</span>
           <b>Profil ›</b>
@@ -435,6 +586,7 @@ export default function CiftciPanel() {
                 <div className="ap-yan">
                   <button className="ap-dugme" onClick={() => { setSure(0); veriCek() }}>Tekrar dene</button>
                   <button className="ap-metin" onClick={() => setDurum('harita')}>Geri dön</button>
+                  <button className="ap-metin" onClick={ornekGoster}>Örnek tarlayla dene</button>
                 </div>
               </>
             ) : (
