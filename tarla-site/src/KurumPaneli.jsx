@@ -240,9 +240,9 @@ function onlemAlanlar(bildirim, tarlalar) {
 
 // ---------- SKA 12 (sorumlu üretim) katkısı ----------
 // Sadece çiftçinin kendi kayıtlarından: günlük risk geçmişi (uyari_gecmisi) ve tarla defteri.
-// Su: sulama kuralı "yağmur bekleniyor, sulamayı ertele" dediği her yağmur dönemi (art arda günler tek sayılır)
-// bir sulamanın atlanması kabul edilir. Miktar yöntem başına tipik bir sulama derinliğiyle tahmin edilir.
-const SULAMA_MM = { damla: 20, yagmurlama: 30, salma: 60 }
+// Sulama kuralı "yağmur bekleniyor, sulamayı ertele" dediği her yağmur dönemi (art arda günler tek sayılır)
+// bir erteleme sayılır; alan, o çiftçinin sulanan tarlasının gerçek ölçülen alanıdır. Tahmin ya da varsayım yok.
+const SULANAN = new Set(['damla', 'yagmurlama', 'salma'])
 const GUN_MS = 864e5
 function ska12(tarlalar) {
   const yil = new Date(Date.now() - 365 * GUN_MS).toISOString().slice(0, 10)
@@ -251,9 +251,9 @@ function ska12(tarlalar) {
     const s = t.profil?.sulama
     if (!ciftciler.has(t.ciftci_id)) ciftciler.set(t.ciftci_id, { c: t.ciftciler, tarla: null })
     const x = ciftciler.get(t.ciftci_id)
-    if (!x.tarla && SULAMA_MM[s] && t.alan_m2) x.tarla = t
+    if (!x.tarla && SULANAN.has(s) && t.alan_m2) x.tarla = t
   }
-  let erteleme = 0, su = 0, ilac = 0, gubre = 0
+  let erteleme = 0, alan = 0, ilac = 0, gubre = 0
   for (const { c, tarla } of ciftciler.values()) {
     for (const d of c?.defter || []) {
       if (d.tarih < yil) continue
@@ -266,9 +266,9 @@ function ska12(tarlalar) {
       .map((g) => Date.parse(g.gun)).sort((a, b) => a - b)
     const donem = gunler.filter((g, i) => i === 0 || g - gunler[i - 1] > GUN_MS).length
     erteleme += donem
-    su += donem * tarla.alan_m2 * SULAMA_MM[tarla.profil.sulama] / 1000
+    if (donem) alan += tarla.alan_m2
   }
-  return { erteleme, su, ilac, gubre }
+  return { erteleme, alan, ilac, gubre }
 }
 
 function Rozet({ r }) {
@@ -699,11 +699,11 @@ function Rapor({ tarlalar, riskler, bildirimler, ozet }) {
       <h3>SKA 12 katkısı <span className="kp-ikincil">(sorumlu üretim, son 12 ay)</span></h3>
       <div className="kp-sayilar">
         <div><b>{ska.erteleme}</b><span>yağmur yüzünden ertelenen sulama</span></div>
-        <div><b>{sayi(ska.su)}</b><span>m³ tahmini su tasarrufu</span></div>
+        <div><b>{sayi(donum(ska.alan), 1)}</b><span>dönüm tarlada sulama yağmura bırakıldı</span></div>
         <div><b>{onlem}</b><span>uyarı sonrası alınan önlem</span></div>
         <div><b>{ska.ilac} / {ska.gubre}</b><span>deftere yazılan ilaçlama / gübre</span></div>
       </div>
-      <p className="kp-kaynak">BM Sürdürülebilir Kalkınma Amacı 12: su tasarrufu (12.2), don ve hastalık kaybını önleme (12.3), ilaç ve gübre kaydı (12.4). Sayılar çiftçilerin kendi uyarı geçmişi ve tarla defterinden gelir; su miktarı tahminidir (ertelenen sulama × tarla alanı × damla 20, yağmurlama 30, salma 60 mm).</p>
+      <p className="kp-kaynak">BM Sürdürülebilir Kalkınma Amacı 12: su tasarrufu (12.2), don ve hastalık kaybını önleme (12.3), ilaç ve gübre kaydı (12.4). Sayıların hepsi gerçek kayıttır: çiftçilerin uyarı geçmişi, tarla defteri ve haritadan ölçülen tarla alanı. Tahmini değer kullanılmaz.</p>
 
       <h3>Ürün dağılımı <span className="kp-ikincil">(dönüm)</span></h3>
       <div className="kp-kutu">
