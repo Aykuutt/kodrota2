@@ -291,17 +291,36 @@ function hastalikBilinmeyen({ saatler, simdi }, profil) {
   }
 }
 
+// ---- Yağış miktarını anlaşılır yazma ----
+// mm gerçek ölçüdür: 1 mm = metrekareye 1 litre = dönüm başına 1 ton su. Tür sınıfları yaklaşıktır (toplam miktara göre).
+export function yagisTuru(mm) {
+  if (mm < 1) return 'çok hafif, toprağı ancak ıslatır'
+  if (mm < 5) return 'hafif yağmur'
+  if (mm < 15) return 'orta yağmur'
+  if (mm < 30) return 'kuvvetli yağmur'
+  return 'çok kuvvetli yağmur'
+}
+export const enYuksekOlasilik = (saatler) => {
+  const o = saatler.map((s) => s.yagisOlasilik).filter((v) => v != null)
+  return o.length ? Math.max(...o) : null
+}
+export const yagisAnlat = (mm, olasilik) =>
+  `${r1(mm)} mm (${yagisTuru(mm)}${mm >= 1 ? `, dönüm başına ~${Math.round(mm)} ton su` : ''}${olasilik != null ? `; en yüksek olasılık %${olasilik}` : ''})`
+export const YAGIS_OLCU = 'Yağış ölçüsü: 1 mm = metrekareye 1 litre = dönüm başına 1 ton su. Olasılık, o saatlerde yağış görülme ihtimali (Open-Meteo)'
+
 // ---- Yağmur ----
 function yagmur({ saatler, simdi }, profil) {
   const urun = urunBilgisi(profil)
   const ileri = saatler.slice(simdi, simdi + 48)
   const toplam = top(ileri, (s) => s.yagis)
   const ilk = ileri.find((s) => s.yagis >= 0.2)
-  const nedenler = [`Önümüzdeki 48 saatte toplam yağış: ${r1(toplam)} mm`]
+  const enOlasi = enYuksekOlasilik(ileri)
+  const nedenler = [`Önümüzdeki 48 saatte toplam yağış: ${yagisAnlat(toplam, enOlasi)}`]
   if (ilk) {
     nedenler.push(`Yağış ${ne(ilk.t, saatler[simdi].t)} civarı başlıyor`)
     if (ilk.yagisOlasilik != null) nedenler.push(`O saatte yağış olasılığı %${ilk.yagisOlasilik}`)
   }
+  nedenler.push(YAGIS_OLCU)
   // Bu ürün ve dönemde yağmurun neyi etkileyeceği
   const is = {
     hasat: 'hasat', meyve: 'ilaçlama ve hasat', tutum: 'ilaçlama', cicek: 'ilaçlama', pembe: 'ilaçlama', uyanma: 'ilaçlama',
@@ -312,7 +331,7 @@ function yagmur({ saatler, simdi }, profil) {
   if (ilk && (toplam >= 5 || saatSonra <= 12)) seviye = 'yuksek'
   else if (ilk) seviye = 'orta'
   const ozet = ilk
-    ? `${ne(ilk.t, saatler[simdi].t)} civarı yağmur başlıyor (48 saatte ${r1(toplam)} mm).`
+    ? `${ne(ilk.t, saatler[simdi].t)} civarı yağmur başlıyor: 48 saatte ${r1(toplam)} mm, ${yagisTuru(toplam)}${enOlasi != null ? `, olasılık %${enOlasi}` : ''}.`
     : `48 saat yağış beklenmiyor: ${is} için uygun günler.`
   const oneri = ilk ? `${is[0].toLocaleUpperCase('tr-TR') + is.slice(1)} planın varsa yağmurdan önce bitir ya da ertele.` : null
   const olasilik = ilk?.yagisOlasilik
@@ -337,8 +356,10 @@ function sulama({ saatler, simdi }, profil) {
   const nedenler = [
     `Toprak nemi (3–9 cm): ${nem != null ? `%${r1(nem * 100)}` : 'bilinmiyor'}`,
     `3 günde bitkinin kaybedeceği su (buharlaşma): ${r1(et0)} mm`,
-    `3 günde beklenen yağış: ${r1(yagis)} mm`,
+    `3 günde beklenen yağış: ${yagisAnlat(yagis, enYuksekOlasilik(ileri))}`,
+    YAGIS_OLCU,
   ]
+  const olas = enYuksekOlasilik(ileri)
   let gecen = null
   if (profil.sonSulama) {
     gecen = Math.max(0, Math.round((Date.now() - Date.parse(profil.sonSulama + 'T12:00:00')) / 864e5))
@@ -355,13 +376,14 @@ function sulama({ saatler, simdi }, profil) {
 
   let seviye = 'dusuk', ozet, oneri = null
   if (profil.sulama === 'yok') {
-    ozet = `Kuru tarım yapıyorsun; bilgi için toprak nemi %${nem != null ? r1(nem * 100) : '?'}, 3 günde ${r1(yagis)} mm yağış bekleniyor.`
+    ozet = `Kuru tarım yapıyorsun; bilgi için toprak nemi %${nem != null ? r1(nem * 100) : '?'}, 3 günde ${r1(yagis)} mm yağış bekleniyor (${yagisTuru(yagis)}${olas != null ? `, olasılık %${olas}` : ''}).`
   } else if (PASIF.has(profil.donem) && !(nem != null && nem < 0.12)) {
     ozet = profil.donem === 'bos'
       ? `Tarlan şu an boş (ekim öncesi): sulama gerekmez. Toprak nemi %${nem != null ? r1(nem * 100) : '?'}; ekimden önce bu değeri takip et.`
       : `${d.ad} döneminde bitkinin su ihtiyacı çok az; toprak nemi %${nem != null ? r1(nem * 100) : '?'}. Şimdi sulamaya gerek yok.${fazla}`
   } else if (yagis >= 5) {
-    ozet = `3 gün içinde ${r1(yagis)} mm yağmur bekleniyor.`
+    // "yağmur bekleniyor" ifadesi kurum raporunda (SKA 12) ertelenen sulamayı saymak için aranıyor; değiştirme
+    ozet = `3 gün içinde ${r1(yagis)} mm yağmur bekleniyor (${yagisTuru(yagis)}, dönüm başına ~${Math.round(yagis)} ton su${olas != null ? `; olasılık %${olas}` : ''}).`
     oneri = 'Sulamayı yağmurdan sonraya bırak, su ve emek boşa gitmesin.'
   } else if (nem != null && nem < 0.15 && et0 - yagis > 4) {
     seviye = 'yuksek'

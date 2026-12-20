@@ -4,7 +4,7 @@
 // Dil modeli kullanılmaz: cevap tamamen o tarlanın gerçek verisinden ve açıklanabilir kurallardan gelir.
 
 import { coz } from '../tarla-site/src/telegramKodu.js'
-import { havaGetir, riskleriHesapla, SEVIYE_ADI } from '../tarla-site/src/risk.js'
+import { havaGetir, riskleriHesapla, SEVIYE_ADI, yagisTuru } from '../tarla-site/src/risk.js'
 import { URUNLER, varsayilanProfil } from '../tarla-site/src/urunler.js'
 
 // kod yoksa "konum=enlem,boylam" de kabul edilir (çiftçi Telegram'dan konum paylaştıysa); profil varsayılan olur
@@ -150,7 +150,7 @@ const EK = {
   sicaklik: (hava, gunler, s) => {
     const g = gunSec(s, gunler) || gunler.find((x) => x.fark === 0)
     const simdi = g.fark === 0 ? `Şu an ${C(hava.anlik)}. ` : ''
-    const yag = g.yagis >= 0.2 ? `${mm(g.yagis)} yağış ${g.fark < 0 ? 'düştü' : `bekleniyor (en yüksek olasılık %${g.olasilik})`}.` : `Yağış ${g.fark < 0 ? 'olmadı' : 'beklenmiyor'}.`
+    const yag = g.yagis >= 0.2 ? `${mm(g.yagis)} yağış ${g.fark < 0 ? `düştü (${yagisTuru(g.yagis)})` : `bekleniyor (${yagisTuru(g.yagis)}, en yüksek olasılık %${g.olasilik})`}.` : `Yağış ${g.fark < 0 ? 'olmadı' : 'beklenmiyor'}.`
     const ozet = `${simdi}${gunBasligi(g)} en düşük ${C(g.min)}, en yüksek ${C(g.max)} (en sıcak ${g.enSicakSaat}). ${yag}`
     return { yazi: [ozet, `Rüzgâr en fazla ${r1(g.ruzgar)} km/s, ortalama nem %${Math.round(g.nem)}.`], ses: ozet }
   },
@@ -172,7 +172,7 @@ const EK = {
     if (g && g.fark >= 0) {
       const yagisli = g.saatler.filter((x) => x.yagis >= 0.2)
       const ozet = yagisli.length
-        ? `${gunBasligi(g)} ${mm(g.yagis)} yağmur bekleniyor, en çok saat ${saat(yagisli[0].t)} ile ${bitis(yagisli.at(-1).t)} arası (olasılık %${g.olasilik}).`
+        ? `${gunBasligi(g)} ${mm(g.yagis)} yağmur bekleniyor (${yagisTuru(g.yagis)}), en çok saat ${saat(yagisli[0].t)} ile ${bitis(yagisli.at(-1).t)} arası (olasılık %${g.olasilik}).`
         : `${gunBasligi(g)} yağmur beklenmiyor (en yüksek olasılık %${g.olasilik}).`
       return { yazi: [ozet], ses: ozet }
     }
@@ -183,8 +183,12 @@ const EK = {
       return { yazi: [ozet], ses: ozet }
     }
     const ilkGun = gunler.find((x) => x.tarih === ilk.t.slice(0, 10))
-    const ozet = `İlk yağmur ${ilkGun.ad} ${saat(ilk.t)} civarı bekleniyor (olasılık %${ilk.yagisOlasilik}). ${gelecek.length} günde toplam ${mm(toplam(gelecek, (x) => x.yagis))}.`
-    return { yazi: [ozet, '', ...gelecek.filter((x) => x.yagis >= 0.2).map((x) => `• ${buyukHarf(x.ad)}: ${mm(x.yagis)} (%${x.olasilik})`)], ses: ozet }
+    const top = toplam(gelecek, (x) => x.yagis)
+    const ozet = `İlk yağmur ${ilkGun.ad} ${saat(ilk.t)} civarı bekleniyor (olasılık %${ilk.yagisOlasilik}). ${gelecek.length} günde toplam ${mm(top)}, ${yagisTuru(top)}${top >= 1 ? `, dönüm başına ~${Math.round(top)} ton su` : ''}.`
+    return {
+      yazi: [ozet, '', ...gelecek.filter((x) => x.yagis >= 0.2).map((x) => `• ${buyukHarf(x.ad)}: ${mm(x.yagis)}, ${yagisTuru(x.yagis)} (olasılık %${x.olasilik})`)],
+      ses: ozet, nedenler: ['1 mm = metrekareye 1 litre = dönüm başına 1 ton su', 'Olasılık: o gün içinde yağış görülme ihtimalinin en yüksek saati (Open-Meteo)'],
+    }
   },
 
   // İlaçlama penceresi: gündüz, rüzgâr ≤ 15 km/s, 8–27 °C, o saatte yağış yok ve sonraki 6 saatte < 0,5 mm
