@@ -23,9 +23,9 @@ const Ikon = ({ ad }) => (
 
 const OZELLIK = [
   {
-    ad: 'kar', sinif: 'k-don', baslik: 'Don gelmeden haber verir.',
-    metin: 'Gece sıcaklığını, bulutu ve rüzgârı saat saat hesaba katar, ürününün o dönemdeki dayanım derecesiyle karşılaştırır. Tarlan çukurdaysa soğuk havanın birikeceğini de hesaba katar ve ne yapman gerektiğini söyler.',
-    not: 'Örnek: “03:00’te −1.8 °C, gökyüzü açık. Alçak köşeyi ört.”',
+    ad: 'kar', sinif: 'k-don', baslik: 'Donu gelmeden söyler.',
+    metin: 'Önümüzdeki 4 günün gece sıcaklığını, bulutu ve rüzgârı saat saat hesaba katar, ürününün o dönemdeki dayanım derecesiyle karşılaştırır. Tarlan çevresine göre çukurdaysa soğuk havanın birikeceğini de hesaba katar ve ne yapman gerektiğini söyler.',
+    not: 'Örnek cevap: “03:00’te −1,8 °C, gökyüzü açık. Örtü ser ya da don savarı çalıştır.”',
   },
   {
     ad: 'yaprak', sinif: 'k-hastalik', baslik: 'Hastalığı başlamadan sezer.',
