@@ -10,7 +10,7 @@ import { tarlaAnalizi } from './tarlaAnalizi.js'
 import ProfilPaneli, { basHarfler } from './ProfilPaneli.jsx'
 import {
   hesapOku, hesapYaz, varsayilanHesap, oturumAc, oturumKapat, aktifTarla, aktifTarlaYaz, tarlalariOku,
-  alanHesapla, gecmiseEkle,
+  alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum,
 } from './hesap.js'
 import { kodla } from './telegramKodu.js'
 import QRCode from 'qrcode'
@@ -569,7 +569,9 @@ export default function CiftciPanel() {
   const setHesap = (h) => { setHesapS(h); hesapYaz(h) }
   const ad = hesap.ad || ''
   const [tarla, setTarlaS] = useState(aktifTarla)
-  const setTarla = (t) => { setTarlaS(t); aktifTarlaYaz(t) }
+  const setTarla = (t) => { setTarlaS(t); aktifTarlaYaz(t); setTarlalar(tarlalariOku()) }
+  const [tarlalar, setTarlalar] = useState(tarlalariOku) // "Tarlalarım" listesi
+  const [ekleModu, setEkleModu] = useState(false) // true: seçilen tarla mevcutun üstüne yazılmaz, listeye eklenir
   const [ppAcik, setPpAcik] = useState(false)
   const [kayitNotu, setKayitNotu] = useState(false)
   const [riskAcik, setRiskAcik] = useState(null)
@@ -700,8 +702,22 @@ export default function CiftciPanel() {
 
   // Seçilen tarlayı kaydet: bir dahaki girişte çiftçi doğrudan kendi ekranına gelir
   function tarlaKaydet(t) {
+    const yeni = { profil, ...t, alanM2: Math.round(alanHesapla(t.noktalar)), eklenme: new Date().toISOString() }
+    // "Tarlamı değiştir" ile gelindiyse yeni tarla listeye eklenir; eskisi korunur
+    const kayitli = tarlalariOku()
+    const zatenVar = kayitli.findIndex((x) => JSON.stringify(x.noktalar) === JSON.stringify(t.noktalar))
+    if (ekleModu && zatenVar < 0) {
+      if (kayitli.length) yeni.ad = `Tarlam ${kayitli.length + 1}`
+      tarlaEkle(yeni)
+      setTarlaS(yeni)
+      setTarlalar(tarlalariOku())
+      setEkleModu(false)
+      if (!hesapOku()) hesapYaz(hesap)
+      setKayitNotu(true)
+      return
+    }
+    if (ekleModu && zatenVar >= 0) { aktifTarlaSec(zatenVar); setEkleModu(false) }
     const eski = tarlalariOku().length ? aktifTarla() : null
-    const yeni = { ...t, alanM2: Math.round(alanHesapla(t.noktalar)), eklenme: new Date().toISOString() }
     // Aynı tarlaysa elle girilen parsel bilgileri korunur
     const ayni = eski && JSON.stringify(eski.noktalar) === JSON.stringify(t.noktalar)
     setTarla(ayni ? { ...eski, ...yeni, ad: eski.ad || yeni.ad } : yeni)
@@ -709,16 +725,43 @@ export default function CiftciPanel() {
     setKayitNotu(true)
   }
 
-  const secimiKaydet = () => {
+  const secimiKaydet = (p = profil) => {
     const merkez = merkezi(secim.noktalar)
-    tarlaKaydet({ ad: 'Tarlam', tur: secim.tur, noktalar: secim.noktalar, merkez })
+    tarlaKaydet({ ad: 'Tarlam', tur: secim.tur, noktalar: secim.noktalar, merkez, profil: p })
+  }
+
+  // Kayıtlı tarlalardan birine geç: o tarlanın kendi profili (ürün, dönem) de gelir
+  const tarlayaGec = (i) => {
+    const t = aktifTarlaSec(i)
+    if (!t) return
+    setTarlaS(t)
+    setEkleModu(false)
+    if (t.profil) { setProfil(t.profil); profilYaz(t.profil) }
+    if (t.ornek) { ornekGoster(); return }
+    const s = { tur: 'cizim', noktalar: t.noktalar }
+    setSecim(s)
+    if (t.merkez) gorunum.current = { merkez: t.merkez, zum: 16 }
+    setSure(0)
+    veriCek(s)
+    setDurum('yukleniyor')
+  }
+
+  // Profil paneli -> "Tarlamı değiştir": haritaya dön, kayıtlı tarlalar listelensin, yeni seçilen eklensin
+  const tarlamiDegistir = () => {
+    setPpAcik(false)
+    setSecim(null)
+    setEkleModu(true)
+    setTarlalar(tarlalariOku())
+    setDurum('harita')
   }
 
   const profilKaydet = (p) => {
     setProfil(p)
     profilYaz(p)
+    // Profil o tarlaya da yazılsın: tarlalar arasında geçince her birinin kendi ürünü gelir
+    if (tarla && !ilkProfil) aktifTarlaYaz({ ...aktifTarla(), profil: p })
     setProfilAcik(false)
-    if (ilkProfil) { setIlkProfil(false); secimiKaydet(); setDurum('yukleniyor') }
+    if (ilkProfil) { setIlkProfil(false); secimiKaydet(p); setDurum('yukleniyor') }
   }
 
   // Kayıtlı tarla varsa harita ekranını atla, doğrudan çiftçinin kendi ekranını aç
@@ -811,6 +854,7 @@ export default function CiftciPanel() {
             profil={profil}
             onProfil={() => setProfilAcik(true)}
             onTarlaDegistir={() => { setPpAcik(false); setSecim(null); setDurum('harita') }}
+            onTarlalarim={tarlamiDegistir}
             onSonSulama={sonSulama}
             onCikis={cikis}
             onKapat={() => setPpAcik(false)}
@@ -825,12 +869,36 @@ export default function CiftciPanel() {
       <Harita gorunum={gorunum} haritaRef={haritaRef} secim={secim} onTikla={haritaTikla} sinirlar={mod === 'dokun'}
         onSinirHata={() => setBilgi('Tarla sınırları yüklenemedi. Haritayı biraz kaydırıp tekrar dene.')} />
       {sahne
-        ? <button className="geri" onClick={() => setDurum('sonuc')}>‹ Tarlama dön</button>
+        ? <button className="geri" onClick={() => { setEkleModu(false); setDurum('sonuc') }}>‹ Tarlama dön</button>
         : <a className="geri" href="#giris" onClick={() => oturumKapat()}>← Çıkış</a>}
 
       <div className="ciftci-panel">
         <span className="ap-ust">{ad ? `Merhaba ${ad}` : 'Çiftçi paneli'}</span>
-        <h2>Tarlanı seç</h2>
+
+        {tarlalar.length > 0 && (ekleModu || tarlalar.length > 1) && (
+          <div className="ap-tarlalarim">
+            <h3 className="ap-baslik">Tarlalarım <span>{tarlalar.length} tarla</span></h3>
+            {tarlalar.map((t, i) => {
+              const u = URUNLER[t.profil?.urun || profil.urun]
+              const aktif = i === aktifIndex() && !!sahne
+              return (
+                <button key={i} className={`ap-tarla-satir${aktif ? ' on' : ''}`} onClick={() => tarlayaGec(i)}>
+                  <span className="ap-tarla-simge">🌾</span>
+                  <span>
+                    <b>{t.ad || `Tarlam ${i + 1}`}</b>
+                    <small>
+                      {[t.mahalle || t.ilce, `${(donum(t.alanM2 ?? alanHesapla(t.noktalar))).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} dönüm`, u?.ad].filter(Boolean).join(' · ')}
+                    </small>
+                  </span>
+                  <i>{aktif ? 'Açık' : '›'}</i>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        <h2>{ekleModu ? 'Yeni tarla ekle' : 'Tarlanı seç'}</h2>
+        {ekleModu && <p className="ap-ikincil">Yeni tarlanı haritada seç; analizden sonra "Tarlalarım"a eklenir. Kayıtlı bir tarlaya geçmek için yukarıdan seç.</p>}
 
         <YerSecici onSec={yereGit} setBilgi={setBilgi} />
         <button className="ap-ikinci-dugme" onClick={konumum}>◎ Konumuma git</button>

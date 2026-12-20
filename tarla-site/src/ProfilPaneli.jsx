@@ -319,7 +319,7 @@ const SAYFALAR = {
   defter: 'Tarla defteri', gecmis: 'Uyarı geçmişi', yardim: 'Yardım',
 }
 
-export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil, onProfil, onTarlaDegistir, onSonSulama, onCikis, onKapat }) {
+export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil, onProfil, onTarlaDegistir, onTarlalarim, onSonSulama, onCikis, onKapat }) {
   const [sayfa, setSayfa] = useState(null)
   const urun = URUNLER[profil.urun]
   const alan = tarla ? (tarla.alanM2 ?? alanHesapla(tarla.noktalar)) : 0
@@ -370,6 +370,12 @@ export default function ProfilPaneli({ hesap, setHesap, tarla, setTarla, profil,
                 </button>
               ))}
             </div>
+            {onTarlalarim && (
+              <button className="pp-tarla-degistir" onClick={onTarlalarim}>
+                🌾 Tarlamı değiştir
+                <small>Kayıtlı tarlaların arasında geç ya da yeni tarla ekle</small>
+              </button>
+            )}
             <button className="pp-cikis" onClick={onCikis}>Çıkış yap</button>
             <p className="pp-not orta">Tarla Ajanı · demo sürümü</p>
           </>

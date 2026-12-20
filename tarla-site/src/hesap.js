@@ -37,6 +37,29 @@ export function aktifTarlaYaz(t) {
   l[i] = t
   tarlalariYaz(l)
 }
+export const aktifIndex = () => Math.max(0, Math.min(+(localStorage.getItem('aktifTarla') || 0), tarlalariOku().length - 1))
+// Yeni tarlayı listenin sonuna ekler ve onu aktif yapar
+export function tarlaEkle(t) {
+  const l = tarlalariOku()
+  l.push(t)
+  tarlalariYaz(l)
+  localStorage.setItem('aktifTarla', String(l.length - 1))
+  return t
+}
+// Kayıtlı tarlalar arasında geçiş
+export function aktifTarlaSec(i) {
+  const l = tarlalariOku()
+  if (!l[i]) return null
+  localStorage.setItem('aktifTarla', String(i))
+  return l[i]
+}
+export function tarlaSil(i) {
+  const l = tarlalariOku()
+  l.splice(i, 1)
+  tarlalariYaz(l)
+  const a = +(localStorage.getItem('aktifTarla') || 0)
+  localStorage.setItem('aktifTarla', String(Math.max(0, Math.min(a >= i ? a - 1 : a, l.length - 1))))
+}
 
 // Sınır noktalarından (lon, lat) alan: m² (küçük alanlarda düzlem yaklaşımı yeterli)
 export function alanHesapla(noktalar) {
