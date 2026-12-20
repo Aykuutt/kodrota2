@@ -50,6 +50,7 @@ export default function UyduView({
   geri = { href: '#', yazi: '← Ana sayfa' },
   ust = 'Gerçek uydu verisi',
   ekSekmeler = null,
+  sekmeIstek = null,
 }) {
   const mountRef = useRef(null)
   const api = useRef({})
@@ -59,6 +60,8 @@ export default function UyduView({
   const [katman, setKatman] = useState('karisik')
   const [sekme, setSekme] = useState(ekSekmeler ? ekSekmeler[0].id : 'uydu')
   const durum = useRef({ i: 0, katman: 'karisik' })
+  // Dışarıdan sekme değiştirme isteği (ör. Özet'teki risk kartına dokununca Riskler sekmesi)
+  useEffect(() => { if (sekmeIstek) setSekme(sekmeIstek.id) }, [sekmeIstek])
 
   useEffect(() => {
     if (disVeri) {
@@ -266,9 +269,9 @@ export default function UyduView({
   return (
     <div className="uydu">
       <div ref={mountRef} className="uydu-canvas" />
-      {geri.onClick
+      {geri && (geri.onClick
         ? <button className="geri" onClick={geri.onClick}>{geri.yazi}</button>
-        : <a className="geri" href={geri.href}>{geri.yazi}</a>}
+        : <a className="geri" href={geri.href}>{geri.yazi}</a>)}
 
       <div className={`uydu-panel${ekSekmeler ? ' sekmeli' : ''}`}>
         <span className="ust">{ust}</span>

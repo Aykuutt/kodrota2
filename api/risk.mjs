@@ -58,15 +58,15 @@ export function cevapYaz(hava, profil, soru) {
 
   let yazi, ses
   if (konu === 'genel') {
-    yazi = [`🌱 ${baslik}`, '', oncelikli.ozet, '', ...liste.map((r) => `• ${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}`)].join('\n')
-    ses = [oncelikli.ozet, ...liste.filter((r) => r !== oncelikli).map((r) => `${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}.`)].join(' ')
+    yazi = [`🌱 ${baslik}`, '', oncelikli.ozet, oncelikli.oneri && `👉 ${oncelikli.oneri}`, '', ...liste.map((r) => `• ${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}`)].join('\n')
+    ses = [oncelikli.ozet, oncelikli.oneri, ...liste.filter((r) => r !== oncelikli).map((r) => `${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}.`)].join(' ')
   } else {
     const r = bul(konu)
     const ek = konu === 'don' && r.gunler
       ? `\nÖnümüzdeki günler: ${r.gunler.map((g) => `${g.etiket} ${Math.round(g.en.sicaklik)}°`).join(', ')}`
       : ''
-    yazi = [`🌱 ${baslik}`, '', `${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}`, r.ozet, ek, '', 'Neden?', ...r.nedenler.map((n) => `• ${n}`)].join('\n')
-    ses = r.ozet
+    yazi = [`🌱 ${baslik}`, '', `${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}`, r.ozet, r.oneri && `👉 ${r.oneri}`, ek, '', 'Neden?', ...r.nedenler.map((n) => `• ${n}`)].join('\n')
+    ses = [r.ozet, r.oneri].filter(Boolean).join(' ')
   }
   return { konu, yazi: yazi.replace(/\n{3,}/g, '\n\n'), ses: sesMetni(ses) }
 }
