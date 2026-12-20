@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { maketKur } from './tarlaMaketi.js'
 
 const U = 10 // 1 sahne birimi = 10 m (= 1 Sentinel-2 pikseli)
 const ABARTI = 3 // yükseklik abartma katsayısı
@@ -43,7 +44,8 @@ function Grafik({ seri, i, onSec }) {
 }
 
 // Varsayılan: Burdur örnek tarlası (/uydu/sahne.json).
-// Çiftçi panelinde: disVeri = API'den gelen sahne, temel = görüntülerin adresi, ekSekmeler = Riskler vb.
+// Çiftçi panelinde: disVeri = API'den gelen sahne, temel = görüntülerin adresi, ekSekmeler = Riskler vb.,
+// urun = { urun, donem, ad, tur }: ek sekmeler açıkken uydu arazisi yerine bu ürünün ekili olduğu tarla maketi görünür.
 export default function UyduView({
   disVeri = null,
   temel = '/uydu/',
@@ -51,6 +53,7 @@ export default function UyduView({
   ust = 'Gerçek uydu verisi',
   ekSekmeler = null,
   sekmeIstek = null,
+  urun = null,
 }) {
   const mountRef = useRef(null)
   const api = useRef({})
@@ -59,7 +62,8 @@ export default function UyduView({
   const [i, setI] = useState(0)
   const [katman, setKatman] = useState('karisik')
   const [sekme, setSekme] = useState(ekSekmeler ? ekSekmeler[0].id : 'uydu')
-  const durum = useRef({ i: 0, katman: 'karisik' })
+  const maketGorunur = !!urun && sekme !== 'uydu'
+  const durum = useRef({ i: 0, katman: 'karisik', urun, maketGorunur })
   // Dışarıdan sekme değiştirme isteği (ör. Özet'teki risk kartına dokununca Riskler sekmesi)
   useEffect(() => { if (sekmeIstek) setSekme(sekmeIstek.id) }, [sekmeIstek])
 
@@ -110,13 +114,25 @@ export default function UyduView({
     controls.enableDamping = true
     controls.maxPolarAngle = 1.35
 
+    // Sahneyi panelin kapatmadığı alana ortala (telefonda panel altta, ekranın %58'i)
+    const kadraj = () => {
+      const w = mount.clientWidth, h = mount.clientHeight
+      if (ekSekmeler && w <= 700) camera.setViewOffset(w, h, 0, h * 0.29, w, h)
+      else if (ekSekmeler) camera.setViewOffset(w, h, -190, 0, w, h) // bilgisayarda panel solda
+      else camera.clearViewOffset()
+    }
+    kadraj()
+
     const onResize = () => {
       camera.aspect = mount.clientWidth / mount.clientHeight
+      kadraj()
       camera.updateProjectionMatrix()
       renderer.setSize(mount.clientWidth, mount.clientHeight)
     }
     window.addEventListener('resize', onResize)
 
+    let maket = null
+    const azHareket = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ;(async () => {
       const { sahne, dem, tarihler, tarla } = veri
       const W = sahne.genislikM / U
@@ -236,10 +252,44 @@ export default function UyduView({
       api.current.setTarih(durum.current.i)
       api.current.setKatman(durum.current.katman)
 
+      // Maket ile uydu arazisi ayrı sahneler: her birinin kendi kamera yeri var
+      if (durum.current.urun) {
+        renderer.shadowMap.enabled = true
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap
+        renderer.shadowMap.autoUpdate = false // maket durağan: gölge sadece değişince hesaplanır
+        maket = maketKur(halka, () => { renderer.shadowMap.needsUpdate = true })
+        const uzak = Math.max(1, 1.08 / camera.aspect)
+        const kameralar = {
+          false: { yer: camera.position.clone(), hedef: new THREE.Vector3(), en: m * 0.2, cok: m * 2.5 },
+          true: { yer: new THREE.Vector3(37, 48, 63).multiplyScalar(uzak), hedef: new THREE.Vector3(0, -2, 0), en: 12, cok: 160 * uzak },
+        }
+        let simdi = false
+        api.current.setMaket = (g) => {
+          if (g === simdi) return
+          kameralar[simdi].yer.copy(camera.position)
+          kameralar[simdi].hedef.copy(controls.target)
+          simdi = g
+          camera.position.copy(kameralar[g].yer)
+          controls.target.copy(kameralar[g].hedef)
+          controls.minDistance = kameralar[g].en
+          controls.maxDistance = kameralar[g].cok
+          controls.autoRotate = g && !dokunuldu
+          renderer.shadowMap.needsUpdate = true
+        }
+        // Girişteki maket gibi yavaşça döner, çiftçi dokununca durur
+        let dokunuldu = azHareket
+        controls.autoRotateSpeed = 0.6
+        controls.addEventListener('start', () => { dokunuldu = true; controls.autoRotate = false })
+        api.current.setUrun = (u) => maket.ek(u).catch((e) => console.error('Ürün modeli yüklenemedi', e))
+        api.current.setUrun(durum.current.urun)
+        api.current.setMaket(durum.current.maketGorunur)
+      }
+
       const tick = () => {
         raf = requestAnimationFrame(tick)
         controls.update()
-        renderer.render(scene, camera)
+        if (maket && !azHareket) maket.esinti(performance.now() / 1000)
+        renderer.render(maket && durum.current.maketGorunur ? maket.scene : scene, camera)
       }
       tick()
     })().catch((e) => setHata(e.message))
@@ -250,6 +300,7 @@ export default function UyduView({
       api.current = {}
       window.removeEventListener('resize', onResize)
       controls.dispose()
+      maket?.kapat()
       renderer.dispose()
       mount.removeChild(renderer.domElement)
     }
@@ -263,6 +314,15 @@ export default function UyduView({
     durum.current.katman = katman
     api.current.setKatman?.(katman)
   }, [katman])
+
+  useEffect(() => {
+    durum.current.maketGorunur = maketGorunur
+    api.current.setMaket?.(maketGorunur)
+  }, [maketGorunur])
+  useEffect(() => {
+    durum.current.urun = urun
+    if (urun) api.current.setUrun?.(urun)
+  }, [urun?.urun, urun?.donem, urun?.ad, urun?.tur])
 
   const t = veri?.tarihler[i]
 
@@ -316,7 +376,10 @@ export default function UyduView({
         )}
       </div>
 
-      {veri && (
+      {veri && maketGorunur && (
+        <div className="kaynak">Tarlanın şekli gerçek, bitkiler temsili. Uydu görüntüsü için "Uydu" sekmesine bas.</div>
+      )}
+      {veri && !maketGorunur && (
         <div className="kaynak">
           {veri.kaynak} · Yükseklik: {veri.demKaynak} (×{ABARTI} abartılı) · Beyaz çizgi: tarla sınırı
           {/GLO-30/.test(veri.demKaynak || '') && (

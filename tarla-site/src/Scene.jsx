@@ -174,7 +174,7 @@ function makeGroundTexture() {
 }
 
 // Tarla toprağı: sırt ve karık, toprak taneleri. Aynı tuval kabartma (bump) olarak da kullanılır.
-function makeSoilTexture(rows) {
+export function makeSoilTexture(rows) {
   const W = 256, H = 64
   const mk = () => {
     const c = document.createElement('canvas')

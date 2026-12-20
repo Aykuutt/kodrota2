@@ -118,7 +118,7 @@ export const gecmisOku = () => oku('uyariGecmisi', [])
 export function gecmiseEkle(liste) {
   const gun = new Date().toISOString().slice(0, 10)
   const g = gecmisOku().filter((x) => x.gun !== gun)
-  for (const r of liste) g.push({ gun, risk: r.id, ad: r.ad, seviye: r.seviye, ozet: r.ozet })
+  for (const r of liste) g.push({ gun, risk: r.id, ad: r.ad, seviye: r.seviye, seviyeAdi: r.seviyeAdi, ozet: r.ozet })
   yaz('uyariGecmisi', g.slice(-240))
 }
 export const geriBildirimOku = () => oku('geriBildirimler', [])
