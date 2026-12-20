@@ -81,8 +81,20 @@ export async function sahneUret(noktalar) {
   const sureler = {}
   const sn = (bas) => +((Date.now() - bas) / 1000).toFixed(1)
 
+  // Copernicus istatistiği tarlanın dış kutusunu sayar; kutunun içinde ama tarlanın dışında kalan pikseller
+  // "veri yok" görünür. Düzensiz (gerçek sınırlı) tarlada açık günler bulutlu sanılmasın diye bulutsuz oranı
+  // tarlanın kutudaki payına bölerek düzeltiyoruz. Kare tarlada pay 1'dir, sonuç değişmez.
+  const kutuAlan = (t[2] - t[0]) * (t[3] - t[1])
+  const tarlaAlan = Math.abs(halka.slice(0, -1).reduce((s, [x, y], i) => {
+    const [x2, y2] = halka[i + 1]
+    return s + x * y2 - x2 * y
+  }, 0)) / 2
+  const pay = kutuAlan > 0 ? Math.min(1, Math.max(0.05, tarlaAlan / kutuAlan)) : 1
+
   const { from, to } = aralik(GUN)
-  const seri = (await ndviSerisi(geoBounds(sinir), from, to)).filter((s) => s.acikOran >= MIN_ACIK && s.ortalama !== null)
+  const seri = (await ndviSerisi(geoBounds(sinir), from, to))
+    .map((s) => ({ ...s, acikOran: +Math.min(1, s.acikOran / pay).toFixed(2) }))
+    .filter((s) => s.acikOran >= MIN_ACIK && s.ortalama !== null)
   sureler.ndviSerisi = sn(t0)
   const secilen = esitSec(seri, EN_FAZLA_TARIH)
 
