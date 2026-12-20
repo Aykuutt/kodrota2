@@ -10,10 +10,10 @@ import { tarlaAnalizi } from './tarlaAnalizi.js'
 import ProfilPaneli, { basHarfler } from './ProfilPaneli.jsx'
 import {
   hesapOku, hesapYaz, varsayilanHesap, oturumAc, oturumKapat, aktifTarla, aktifTarlaYaz, tarlalariOku,
-  alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum, tarlaSil,
+  alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum, tarlaSil, tarlayiGuncelle,
 } from './hesap.js'
 import { kodla } from './telegramKodu.js'
-import { esitle } from './bulut.js'
+import { esitle, telegramEki } from './bulut.js'
 import QRCode from 'qrcode'
 
 // Telegram botunun kullanıcı adı (BotFather'da verilen). Değiştirmek için tarla-site/.env: VITE_TELEGRAM_BOT=...
@@ -22,7 +22,8 @@ const TELEGRAM_BOT = import.meta.env.VITE_TELEGRAM_BOT || 'TarlaAjaniBot'
 // ---------- Telegram'a bağla ----------
 function TelegramBagla({ merkez, profil }) {
   const [qr, setQr] = useState(null)
-  const link = `https://t.me/${TELEGRAM_BOT}?start=${kodla({ lat: merkez[1], lon: merkez[0] }, profil)}`
+  // Kuruma bağlı çiftçide sona _k<anahtar> eklenir: köprü bunu görüp kurumun toplu uyarıları için Telegram'ı kayda bağlar
+  const link = `https://t.me/${TELEGRAM_BOT}?start=${kodla({ lat: merkez[1], lon: merkez[0] }, profil)}${telegramEki()}`
   useEffect(() => {
     QRCode.toDataURL(link, { margin: 1, width: 280 }).then(setQr).catch(() => setQr(null))
   }, [link])
@@ -773,7 +774,12 @@ export default function CiftciPanel() {
       if (!res.ok || j.hata) throw new Error(j.hata || 'Uydu verisi alınamadı.')
       if (no !== istek.current) return
       setSahne(j)
-      tarlaAnalizi(j, j.temel).then((a) => no === istek.current && setAnaliz(a)).catch(() => {})
+      tarlaAnalizi(j, j.temel).then((a) => {
+        if (no === istek.current) setAnaliz(a)
+        // Uydu özeti tarlanın kaydına: kuruma bağlıysa kurum paneli NDVI değişimini ve arazi etkisini görür
+        const seri = (j.seri?.length ? j.seri : j.tarihler || []).filter((x) => x.ortalama != null).map((x) => ({ tarih: x.tarih, ortalama: x.ortalama }))
+        tarlayiGuncelle(sec.noktalar, { uydu: { guncellendi: new Date().toISOString(), arazi: a.arazi ?? null, ndvi: a.ndvi ?? null, egilim: a.egilim ?? null, seri: seri.slice(-24) } })
+      }).catch(() => {})
     } catch (e) {
       if (no === istek.current) setHata(e.message)
     }

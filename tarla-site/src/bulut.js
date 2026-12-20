@@ -1,7 +1,7 @@
 // Sunucu (Supabase) bağlantısı: çiftçinin kuruma bağlanması ve verisinin eşitlenmesi, kurum paneli oturumu.
 // Çiftçi bir kuruma bağlanmadıkça hiçbir şey sunucuya gitmez; her şey eskisi gibi bu cihazda kalır.
 // Ayarlar: tarla-site/.env içinde VITE_SUPABASE_URL ve VITE_SUPABASE_ANON_KEY (bkz. docs/kurum-paneli-kurulum.md).
-import { hesapOku, tarlalariOku } from './hesap.js'
+import { hesapOku, tarlalariOku, defterOku, gecmisOku } from './hesap.js'
 
 const ADRES = import.meta.env.VITE_SUPABASE_URL
 const ANAHTAR = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -33,6 +33,19 @@ const BAG = 'kurumBaglantisi'
 export function baglantiOku() {
   try { return JSON.parse(localStorage.getItem(BAG)) } catch { return null }
 }
+
+// Telegram botunu kurum kaydına bağlamak için cihaza özel anahtar (12 karakter, a-z0-9).
+// Site "Telegram'a bağla" linkinin sonuna _k<anahtar> ekler; köprü bunu Supabase'e yazar (telegram_bagla).
+function telegramToken() {
+  let t = localStorage.getItem('telegramToken')
+  if (!/^[a-z0-9]{12}$/.test(t || '')) {
+    const b = crypto.getRandomValues(new Uint8Array(12))
+    t = Array.from(b, (x) => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('')
+    localStorage.setItem('telegramToken', t)
+  }
+  return t
+}
+export const telegramEki = () => (bulutVar && baglantiOku() ? `_k${telegramToken()}` : '')
 
 // Çiftçinin şifresiz (anonim) oturumu: bu cihaza özel bir kimlik
 async function ciftciOturumu() {
@@ -97,7 +110,10 @@ async function esitleHemen() {
   }
   const simdi = new Date().toISOString()
   const h = hesapOku() || {}
-  const kisi = await sb.from('ciftciler').upsert({ id: uid, ad: h.ad || null, soyad: h.soyad || null, telefon: h.telefon || null, guncellendi: simdi })
+  const kisi = await sb.from('ciftciler').upsert({
+    id: uid, ad: h.ad || null, soyad: h.soyad || null, telefon: h.telefon || null, guncellendi: simdi,
+    defter: defterOku().slice(0, 100), uyari_gecmisi: gecmisOku().slice(-120), telegram_token: telegramToken(),
+  })
   if (kisi.error) throw kisi.error
 
   // Her tarlaya kalıcı bir sunucu kimliği ver (bir kez)
@@ -109,7 +125,7 @@ async function esitleHemen() {
   // Örnek tarla (Burdur) gerçek bir tarla değil, paylaşılmaz
   const satirlar = l.filter((t) => !t.ornek && t.noktalar?.length >= 3 && t.merkez).map((t) => ({
     id: t.bulutId, ciftci_id: uid, ad: t.ad || null, il: t.il || null, ilce: t.ilce || null, mahalle: t.mahalle || null,
-    noktalar: t.noktalar, merkez: t.merkez, alan_m2: t.alanM2 ?? null, profil: t.profil ?? null, guncellendi: simdi,
+    noktalar: t.noktalar, merkez: t.merkez, alan_m2: t.alanM2 ?? null, profil: t.profil ?? null, uydu: t.uydu ?? null, guncellendi: simdi,
   }))
   if (satirlar.length) {
     const r = await sb.from('tarlalar').upsert(satirlar)

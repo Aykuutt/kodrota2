@@ -27,6 +27,39 @@ if (!TOKEN) {
   process.exit(1)
 }
 const API = `https://api.telegram.org/bot${TOKEN}`
+
+// Kurum bağlantısı: site, kuruma bağlı çiftçinin linkine "_k<12 karakter>" ekler (bkz. tarla-site/src/bulut.js).
+// Köprü bu eki görünce sohbet numarasını Supabase'deki çiftçi kaydına yazar (telegram_bagla), sonra eki silip
+// mesajı n8n'e her zamanki gibi iletir. Supabase adresi ve anon anahtarı tarla-site/.env'den okunur.
+function supabaseOku() {
+  const ortam = { url: process.env.VITE_SUPABASE_URL, anahtar: process.env.VITE_SUPABASE_ANON_KEY }
+  try {
+    const metin = readFileSync(new URL('../tarla-site/.env', import.meta.url), 'utf8')
+    ortam.url ||= metin.match(/^\s*VITE_SUPABASE_URL\s*=\s*(\S+)/m)?.[1]
+    ortam.anahtar ||= metin.match(/^\s*VITE_SUPABASE_ANON_KEY\s*=\s*(\S+)/m)?.[1]
+  } catch {}
+  return ortam.url && ortam.anahtar ? ortam : null
+}
+const SUPABASE = supabaseOku()
+const KURUM_EKI = /^\/start\s+(\S+?)_k([a-z0-9]{12})$/
+
+async function kurumaBagla(mesaj) {
+  const m = KURUM_EKI.exec(mesaj?.text || '')
+  if (!m) return
+  mesaj.text = `/start ${m[1]}` // n8n eski biçimi görür
+  if (!SUPABASE) return console.log('[köprü] Kurum bağlantısı atlandı: tarla-site/.env içinde Supabase bilgisi yok.')
+  try {
+    const r = await fetch(`${SUPABASE.url.replace(/\/$/, '')}/rest/v1/rpc/telegram_bagla`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE.anahtar, Authorization: `Bearer ${SUPABASE.anahtar}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_token: m[2], p_chat: mesaj.chat.id }),
+      signal: AbortSignal.timeout(10000),
+    })
+    console.log(`[köprü] Kurum bağlantısı: ${r.ok && (await r.json()) ? 'Telegram çiftçi kaydına bağlandı' : `kayıt bulunamadı (${r.status})`}`)
+  } catch (e) {
+    console.error(`[köprü] Kurum bağlantısı yazılamadı: ${e.message}`)
+  }
+}
 const bekle = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function tg(yontem, parametre = {}) {
@@ -52,6 +85,7 @@ for (;;) {
     const guncellemeler = await tg('getUpdates', { offset, timeout: 50, allowed_updates: ['message'] })
     for (const g of guncellemeler) {
       offset = g.update_id + 1
+      await kurumaBagla(g.message)
       const tur = g.message?.voice ? 'ses' : g.message?.location ? 'konum' : g.message?.text ? 'yazı' : 'diğer'
       try {
         const r = await fetch(N8N_ADRES, {

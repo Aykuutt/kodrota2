@@ -63,6 +63,15 @@ export function tarlaSil(i) {
   localStorage.setItem('aktifTarla', String(Math.max(0, Math.min(a >= i ? a - 1 : a, l.length - 1))))
 }
 
+// Sınırı aynı olan kayıtlı tarlaya ek bilgi yaz (ör. uydu analizinin özeti). Hangi tarla açık olursa olsun doğru tarlaya gider.
+export function tarlayiGuncelle(noktalar, ek) {
+  const l = tarlalariOku()
+  const i = l.findIndex((t) => JSON.stringify(t.noktalar) === JSON.stringify(noktalar))
+  if (i < 0) return
+  l[i] = { ...l[i], ...ek }
+  tarlalariYaz(l)
+}
+
 // Sınır noktalarından (lon, lat) alan: m² (küçük alanlarda düzlem yaklaşımı yeterli)
 export function alanHesapla(noktalar) {
   if (!noktalar || noktalar.length < 3) return 0
@@ -112,7 +121,7 @@ export const muhendisYaz = (m) => (m ? yaz('muhendis', m) : localStorage.removeI
 export const DEFTER_TUR = { sulama: 'Sulama', ilac: 'İlaçlama', gubre: 'Gübreleme', hasat: 'Hasat', not: 'Not' }
 export const DEFTER_SIMGE = { sulama: '💧', ilac: '🧪', gubre: '🌱', hasat: '🧺', not: '📝' }
 export const defterOku = () => oku('tarlaDefteri', [])
-export const defterYaz = (l) => yaz('tarlaDefteri', l)
+export const defterYaz = (l) => { yaz('tarlaDefteri', l); degisti() }
 
 // ---- Uyarı geçmişi ----
 // Her gün her risk için bir kayıt; aynı gün tekrar hesaplanırsa güncellenir.
@@ -122,12 +131,13 @@ export function gecmiseEkle(liste) {
   const g = gecmisOku().filter((x) => x.gun !== gun)
   for (const r of liste) g.push({ gun, risk: r.id, ad: r.ad, seviye: r.seviye, seviyeAdi: r.seviyeAdi, ozet: r.ozet })
   yaz('uyariGecmisi', g.slice(-240))
+  degisti()
 }
 export const geriBildirimOku = () => oku('geriBildirimler', [])
 
 // Bu cihazdaki tüm çiftçi kayıtlarını sil
 export function hepsiniSil() {
-  for (const k of ['ciftciHesap', 'ciftciOturum', 'tarlalar', 'aktifTarla', 'bildirimAyar', 'muhendis', 'tarlaDefteri', 'uyariGecmisi', 'geriBildirimler', 'tarlaProfili', 'kurumBaglantisi', 'tarla-ciftci']) localStorage.removeItem(k)
+  for (const k of ['ciftciHesap', 'ciftciOturum', 'tarlalar', 'aktifTarla', 'bildirimAyar', 'muhendis', 'tarlaDefteri', 'uyariGecmisi', 'geriBildirimler', 'tarlaProfili', 'kurumBaglantisi', 'tarla-ciftci', 'telegramToken']) localStorage.removeItem(k)
   for (const k of Object.keys(localStorage)) if (k.startsWith('oy:')) localStorage.removeItem(k)
   sessionStorage.removeItem('ciftciAdi')
 }
