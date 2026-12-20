@@ -81,7 +81,7 @@ kopru.stderr.on('data', (d) => process.stderr.write(String(d)))
 
 console.log(`
 ==============================================================
- Tarla Ajanı Telegram asistanı çalışıyor
+ Verimo Telegram asistanı çalışıyor
    n8n arayüzü : http://localhost:${N8N_PORT}
    Ses servisi : http://127.0.0.1:8790
  Telegram mesajları köprüyle alınıyor (tünel gerekmez).

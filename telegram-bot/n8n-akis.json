@@ -1,5 +1,5 @@
 {
-  "name": "Tarla Ajanı - Telegram sesli asistan",
+  "name": "Verimo - Telegram sesli asistan",
   "nodes": [
     {
       "parameters": { "httpMethod": "POST", "path": "tarla-telegram", "options": {} },
@@ -13,7 +13,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Gelen mesajı çözer. Tarla bilgisini (site kodu ya da konum) sohbet başına saklar.\n// yol: 0 = karşılama, 1 = sesli soru, 2 = yazılı soru, 3 = yardım\nconst g = $getWorkflowStaticData('global')\ng.tarlalar = g.tarlalar || {}\n// Telegram güncellemesi köprüden (telegram-kopru.mjs) webhook gövdesi olarak gelir\nconst m = $json.body?.message || $json.message || {}\nconst chatId = m.chat?.id\nconst ad = m.from?.first_name || ''\nconst metin = (m.text || '').trim()\nlet yol = 3, yanit = '', fileId = '', soru = ''\n\nconst k = metin.match(/^\\/start\\s+(-?[0-9a-z]{1,8}_-?[0-9a-z]{1,8}_[a-z][0-9a][0-9][0-9])$/)\nif (k) {\n  g.tarlalar[chatId] = { kod: k[1] }\n  yol = 0\n  yanit = `Merhaba ${ad}! Tarlan kaydedildi 🌱\\n\\nBana sesli mesajla soru sorabilirsin. Örneğin:\\n• \"Bu gece don var mı?\"\\n• \"Tarlayı sulayayım mı?\"\\n• \"Yarın ilaç atabilir miyim?\"`\n} else if (m.location) {\n  g.tarlalar[chatId] = { konum: `${m.location.latitude.toFixed(5)},${m.location.longitude.toFixed(5)}` }\n  yol = 0\n  yanit = `Konumun kaydedildi 📍\\nŞimdilik ürününü elma varsayıyorum. Ürününü seçmek için sitede tarlanı seçip \"Telegram'a bağla\"ya bas.\\n\\nŞimdi sesli mesajla sor: \"Bu gece don var mı?\"`\n} else {\n  const tarla = g.tarlalar[chatId]\n  const ses = m.voice || m.audio\n  if (!tarla) {\n    yanit = `Merhaba ${ad}! Ben Tarla Ajanı 🌱\\n\\nÖnce tarlanı tanımam lazım:\\n1) tarla-ajani.vercel.app adresinde tarlanı seç ve \"Telegram'a bağla\"ya bas, ya da\\n2) bana 📎 → Konum ile tarlanın konumunu gönder.`\n  } else if (ses) {\n    yol = 1\n    fileId = ses.file_id\n  } else if (metin && !metin.startsWith('/')) {\n    yol = 2\n    soru = metin\n  } else {\n    yanit = 'Sesli mesajla ya da yazarak soru sorabilirsin: \"Bu gece don var mı?\"'\n  }\n}\nconst tarla = g.tarlalar[chatId] || {}\nreturn { json: { yol, chatId, yanit, fileId, soru, kod: tarla.kod || '', konum: tarla.konum || '' } }"
+        "jsCode": "// Gelen mesajı çözer. Tarla bilgisini (site kodu ya da konum) sohbet başına saklar.\n// yol: 0 = karşılama, 1 = sesli soru, 2 = yazılı soru, 3 = yardım\nconst g = $getWorkflowStaticData('global')\ng.tarlalar = g.tarlalar || {}\n// Telegram güncellemesi köprüden (telegram-kopru.mjs) webhook gövdesi olarak gelir\nconst m = $json.body?.message || $json.message || {}\nconst chatId = m.chat?.id\nconst ad = m.from?.first_name || ''\nconst metin = (m.text || '').trim()\nlet yol = 3, yanit = '', fileId = '', soru = ''\n\nconst k = metin.match(/^\\/start\\s+(-?[0-9a-z]{1,8}_-?[0-9a-z]{1,8}_[a-z][0-9a][0-9][0-9])$/)\nif (k) {\n  g.tarlalar[chatId] = { kod: k[1] }\n  yol = 0\n  yanit = `Merhaba ${ad}! Tarlan kaydedildi 🌱\\n\\nBana sesli mesajla soru sorabilirsin. Örneğin:\\n• \"Bu gece don var mı?\"\\n• \"Tarlayı sulayayım mı?\"\\n• \"Yarın ilaç atabilir miyim?\"`\n} else if (m.location) {\n  g.tarlalar[chatId] = { konum: `${m.location.latitude.toFixed(5)},${m.location.longitude.toFixed(5)}` }\n  yol = 0\n  yanit = `Konumun kaydedildi 📍\\nŞimdilik ürününü elma varsayıyorum. Ürününü seçmek için sitede tarlanı seçip \"Telegram'a bağla\"ya bas.\\n\\nŞimdi sesli mesajla sor: \"Bu gece don var mı?\"`\n} else {\n  const tarla = g.tarlalar[chatId]\n  const ses = m.voice || m.audio\n  if (!tarla) {\n    yanit = `Merhaba ${ad}! Ben Verimo 🌱\\n\\nÖnce tarlanı tanımam lazım:\\n1) tarla-ajani.vercel.app adresinde tarlanı seç ve \"Telegram'a bağla\"ya bas, ya da\\n2) bana 📎 → Konum ile tarlanın konumunu gönder.`\n  } else if (ses) {\n    yol = 1\n    fileId = ses.file_id\n  } else if (metin && !metin.startsWith('/')) {\n    yol = 2\n    soru = metin\n  } else {\n    yanit = 'Sesli mesajla ya da yazarak soru sorabilirsin: \"Bu gece don var mı?\"'\n  }\n}\nconst tarla = g.tarlalar[chatId] || {}\nreturn { json: { yol, chatId, yanit, fileId, soru, kod: tarla.kod || '', konum: tarla.konum || '' } }"
       },
       "id": "b1f0a001-0000-4000-8000-000000000002",
       "name": "Mesaji coz",
@@ -135,7 +135,7 @@
         "chatId": "={{ $('Soruyu hazirla').first().json.chatId }}",
         "binaryData": true,
         "binaryPropertyName": "data",
-        "additionalFields": { "title": "Tarla Ajanı", "performer": "Tarla Ajanı" }
+        "additionalFields": { "title": "Verimo", "performer": "Verimo" }
       },
       "id": "b1f0a001-0000-4000-8000-00000000000c",
       "name": "Sesli cevap",
