@@ -7,8 +7,6 @@
 --  * Çiftçi bir kuruma bağlanmadıkça verisi sunucuya hiç gönderilmez (site tarafı böyle çalışır).
 --  * Çiftçi bağlantıyı kaldırınca ciftciler satırı silinir; tarlaları ve bağlantıları da birlikte silinir.
 
-create extension if not exists pgcrypto;
-
 -- ---------- Tablolar ----------
 create table if not exists public.kurumlar (
   id uuid primary key default gen_random_uuid(),
@@ -118,7 +116,8 @@ begin
     raise exception 'Geçersiz kurum türü';
   end if;
   loop
-    kod := 'TA-' || upper(substr(encode(gen_random_bytes(4), 'hex'), 1, 6));
+    -- gen_random_uuid() Postgres'in kendi fonksiyonu (pgcrypto'ya gerek yok; Supabase onu 'extensions' şemasında tutar)
+    kod := 'TA-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
     exit when not exists (select 1 from kurumlar where davet_kodu = kod);
   end loop;
   insert into kurumlar (ad, tur, davet_kodu) values (trim(p_ad), p_tur, kod) returning * into k;
