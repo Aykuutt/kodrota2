@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { havaGetir } from '../tarla-site/src/risk.js'
 import { cevapYaz, tarlaOf } from './risk.mjs'
 
-const BOT = process.env.TELEGRAM_BOT_TOKEN
+const BOT = (process.env.TELEGRAM_BOT_TOKEN || '').trim() // elle yapıştırırken sona boşluk/satır sonu kaçabiliyor
 const API = `https://api.telegram.org/bot${BOT}`
 const SUPA_URL = (process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '')
 const SUPA_ANON = process.env.VITE_SUPABASE_ANON_KEY
