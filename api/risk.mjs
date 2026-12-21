@@ -8,7 +8,7 @@ import { havaGetir, riskleriHesapla, SEVIYE_ADI, yagisTuru } from '../tarla-site
 import { URUNLER, PASIF, varsayilanProfil } from '../tarla-site/src/urunler.js'
 
 // kod yoksa "konum=enlem,boylam" de kabul edilir (çiftçi Telegram'dan konum paylaştıysa); profil varsayılan olur
-function tarlaOf(q) {
+export function tarlaOf(q) {
   if (q.kod) return coz(q.kod)
   const [lat, lon] = String(q.konum || '').split(',').map(Number)
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) {

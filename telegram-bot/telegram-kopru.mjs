@@ -74,8 +74,16 @@ async function tg(yontem, parametre = {}) {
   return j.result
 }
 
-// Eski webhook (tünel adresi) varsa kaldır; yoksa getUpdates çalışmaz
+// Bot Vercel'de çalışıyorsa (api/telegram.mjs) köprü devreye girmez; webhook'u silip botu bozmasın.
+// Bilgisayara geri dönmek için önce: node telegram-bot/webhook-ayarla.mjs --sil
 const ben = await tg('getMe')
+const webhook = await tg('getWebhookInfo')
+if (webhook.url?.includes('/api/telegram')) {
+  console.log(`[köprü] @${ben.username} Vercel'de 7/24 çalışıyor (${webhook.url}); köprüye gerek yok.`)
+  console.log('[köprü] Bilgisayardan çalıştırmak istersen önce: node telegram-bot/webhook-ayarla.mjs --sil')
+  process.exit(0)
+}
+// Eski webhook (tünel adresi) varsa kaldır; yoksa getUpdates çalışmaz
 await tg('deleteWebhook', { drop_pending_updates: false })
 console.log(`[köprü] @${ben.username} dinleniyor -> ${N8N_ADRES}`)
 

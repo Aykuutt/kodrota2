@@ -5,6 +5,7 @@
   "buildCommand": "npm run build --prefix tarla-site",
   "outputDirectory": "tarla-site/dist",
   "functions": {
-    "api/tarla.mjs": { "maxDuration": 60, "memory": 1024 }
+    "api/tarla.mjs": { "maxDuration": 60, "memory": 1024 },
+    "api/telegram.mjs": { "maxDuration": 60 }
   }
 }
