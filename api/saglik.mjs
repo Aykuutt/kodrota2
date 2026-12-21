@@ -8,7 +8,7 @@ export default function handler(req, res) {
     telegram: {
       bicimDogru: /^\d{6,}:[\w-]{20,}$/.test(process.env.TELEGRAM_BOT_TOKEN || ''),
       botNo: (process.env.TELEGRAM_BOT_TOKEN || '').match(/(\d{6,}):/)?.[1] || null,
-      sesliSoru: Boolean(process.env.GROQ_API_KEY),
+      sesliSoru: Boolean(process.env.GROQ_API_KEY || (process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION)),
       sesliCevap: Boolean(process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION),
     },
   })

@@ -72,10 +72,22 @@ async function kurumaBagla(token, chat) {
   console.log(`[telegram] kurum bağlantısı: ${r.ok && (await r.json()) ? 'bağlandı' : `kayıt yok (${r.status})`}`)
 }
 
-// Telegram sesi (ogg/opus) -> Groq Whisper -> yazı
+// Telegram sesi (ogg/opus) -> yazı. GROQ_API_KEY varsa Groq Whisper, yoksa Azure Speech (aynı Azure anahtarı).
 async function sesiYaziyaCevir(file_id) {
   const dosya = await tg('getFile', { file_id })
   const ses = await (await fetch(`https://api.telegram.org/file/bot${BOT}/${dosya.file_path}`, { signal: AbortSignal.timeout(20000) })).arrayBuffer()
+  if (!GROQ) {
+    // Azure kısa ses tanıma: en fazla 60 sn, ogg/opus doğrudan kabul edilir
+    const r = await fetch(`https://${AZ_BOLGE}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=tr-TR&format=simple`, {
+      method: 'POST',
+      headers: { 'Ocp-Apim-Subscription-Key': AZ_KEY, 'Content-Type': 'audio/ogg; codecs=opus', Accept: 'application/json' },
+      body: ses,
+      signal: AbortSignal.timeout(30000),
+    })
+    if (!r.ok) throw new Error(`Azure STT ${r.status}`)
+    const j = await r.json()
+    return j.RecognitionStatus === 'Success' ? String(j.DisplayText || '').trim() : ''
+  }
   const form = new FormData()
   form.append('file', new Blob([ses], { type: 'audio/ogg' }), 'ses.ogg')
   form.append('model', 'whisper-large-v3')
@@ -153,7 +165,7 @@ async function isle(m) {
 
   const ses = m.voice || m.audio
   if (ses) {
-    if (!GROQ) return yaz(chat, 'Sesli mesajı şu an anlayamıyorum. Sorunu yazarak sorar mısın? Örneğin: "Bu gece don var mı?"')
+    if (!GROQ && !(AZ_KEY && AZ_BOLGE)) return yaz(chat, 'Sesli mesajı şu an anlayamıyorum. Sorunu yazarak sorar mısın? Örneğin: "Bu gece don var mı?"')
     let soru = ''
     try {
       soru = await sesiYaziyaCevir(ses.file_id)
