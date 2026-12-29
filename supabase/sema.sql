@@ -6,7 +6,8 @@
 --  * Çiftçi (anonim oturum): sadece kendi satırı, kendi tarlaları, kendi bağlantıları.
 --  * Kurum üyesi (e-posta ile giriş, yönetici ya da mühendis): sadece kendi kurumuna davet koduyla bağlanmış
 --    çiftçiler, onların tarlaları, tarla defteri ve uyarı geçmişi.
---  * Çiftçi bir kuruma bağlanmadıkça verisi sunucuya hiç gönderilmez (site tarafı böyle çalışır).
+--  * Çiftçi bir kuruma bağlanmadıkça verisi sunucuya gönderilmez. Tek istisna: botta açık onayla "uyarıları aç"
+--    derse don_aboneleri'ne yazılır, "uyarıları kapat" deyince silinir.
 --  * Çiftçi bağlantıyı kaldırınca ciftciler satırı silinir; tarlaları ve bağlantıları da birlikte silinir.
 
 -- ---------- Tablolar ----------
@@ -260,3 +261,189 @@ revoke all on function public.benim_kurumlarim() from public, anon;
 grant execute on function public.kurum_olustur(text, text) to authenticated;
 grant execute on function public.kuruma_katil(text) to authenticated;
 grant execute on function public.benim_kurumlarim() to authenticated;
+
+-- ============================================================================
+-- Otomatik don uyarısı (api/don-uyarisi.mjs, her akşam)
+-- Bu bölümdeki tablo ve fonksiyonlara tarayıcı (anon / authenticated) hiç erişemez; sadece sunucudaki
+-- gizli anahtar (service_role yetkisi) kullanır. Yukarıdaki RLS kuralları aynen geçerlidir.
+-- ============================================================================
+alter table public.ciftciler add column if not exists don_uyarisi boolean not null default true; -- "uyarıları kapat" deyince false
+alter table public.ciftciler add column if not exists don_ilk_bilgi timestamptz;                 -- "bu uyarı otomatik" açıklaması ne zaman gitti
+
+-- Kuruma bağlı olmayan, botta açık onay veren çiftçi. "Uyarıları kapat" satırı siler.
+create table if not exists public.don_aboneleri (
+  chat bigint primary key,
+  kod text not null check (char_length(kod) <= 40),  -- konum + ürün/dönem/ekipman/sulama (telegramKodu.js)
+  riza_tarihi timestamptz not null default now(),
+  guncellendi timestamptz not null default now()
+);
+
+-- Tarla + gece başına tek kayıt: aynı uyarı ikinci kez gitmesin, gönderim ve hata kayıtlı kalsın
+create table if not exists public.don_uyarilari (
+  id uuid primary key default gen_random_uuid(),
+  anahtar text not null,                                                      -- sohbet + konum
+  gece date not null,                                                         -- gecenin bittiği sabahın tarihi
+  mod text not null check (mod in ('test', 'canli')),
+  tarla_id uuid references public.tarlalar on delete cascade,                 -- kuruma bağlı çiftçinin tarlası
+  abone_chat bigint references public.don_aboneleri on delete cascade,        -- ya da bottan açılan kayıt
+  durum text not null default 'isleniyor'
+    check (durum in ('isleniyor', 'gonderiliyor', 'gonderildi', 'belirsiz', 'hata', 'risk_yok', 'degerlendirilemedi')),
+  belirsiz boolean not null default false,  -- önceki denemenin gidip gitmediği bilinmiyor
+  deneme int not null default 0,            -- Telegram'a kaç kez gönderilmeye çalışıldı
+  seviye text, hava_c numeric, bitki_c numeric, en_soguk text, guven text,
+  mesaj_no bigint,
+  hata text,
+  olusturuldu timestamptz not null default now(),
+  guncellendi timestamptz not null default now(),
+  unique (anahtar, gece, mod),
+  check (num_nonnulls(tarla_id, abone_chat) = 1)
+);
+create index if not exists don_uyarilari_tarla on public.don_uyarilari (tarla_id);
+create index if not exists don_uyarilari_abone on public.don_uyarilari (abone_chat);
+
+-- Her çalışmanın özeti. O akşam satır yoksa görev hiç çalışmamıştır; bitti boşsa yarıda kesilmiştir.
+create table if not exists public.don_gorevleri (
+  id uuid primary key default gen_random_uuid(),
+  basladi timestamptz not null default now(),
+  bitti timestamptz,
+  gece date not null,
+  mod text not null,
+  ozet jsonb
+);
+
+alter table public.don_aboneleri enable row level security;
+alter table public.don_uyarilari enable row level security;
+alter table public.don_gorevleri enable row level security;
+revoke all on public.don_aboneleri, public.don_uyarilari, public.don_gorevleri from anon, authenticated;
+grant select, insert, update, delete on public.don_aboneleri, public.don_uyarilari, public.don_gorevleri to service_role;
+grant select on public.tarlalar, public.baglantilar to service_role;
+grant select, update on public.ciftciler to service_role;
+
+-- Bu kayıt yeniden denenebilir mi? Gönderildiği kesin olan, riski olmayan ve değerlendirilemeyen denenmez.
+-- Gidip gitmediği belirsiz olan toplam en çok 2 kez denenir. 6 dakikadır ilerlemeyen kayıt
+-- yarıda kesilmiş sayılır (görev en çok 5 dakika sürebilir).
+create or replace function public.don_denenebilir(u public.don_uyarilari) returns boolean
+language sql stable set search_path = public as $$
+  select (u.durum in ('hata', 'belirsiz') or (u.durum in ('isleniyor', 'gonderiliyor') and u.guncellendi < now() - interval '6 minutes'))
+    and (u.deneme < 2 or not (u.belirsiz or u.durum in ('gonderiliyor', 'belirsiz')))
+$$;
+
+-- Bakılacak tarlalar ve bu gecenin mevcut kayıtları. p_chat doluysa (test modu) sadece o sohbet.
+-- Telefon, soyad ve tarla defteri bilerek okunmaz.
+create or replace function public.don_is_listesi(p_gece date, p_mod text, p_chat bigint) returns jsonb
+language sql stable set search_path = public as $$
+  select jsonb_build_object(
+    'tarlalar', coalesce((
+      select jsonb_agg(jsonb_build_object('id', t.id, 'chat', c.telegram_chat, 'kisi', c.ad, 'ad', t.ad, 'merkez', t.merkez,
+        'profil', t.profil, 'arazi', t.uydu -> 'arazi', 'ilk', c.don_ilk_bilgi is null) order by t.guncellendi desc, t.id)
+      from tarlalar t join ciftciler c on c.id = t.ciftci_id
+      where c.telegram_chat is not null and c.don_uyarisi and (p_chat is null or c.telegram_chat = p_chat)
+        and exists (select 1 from baglantilar b where b.ciftci_id = c.id)), '[]'::jsonb),
+    'aboneler', coalesce((
+      select jsonb_agg(jsonb_build_object('chat', a.chat, 'kod', a.kod) order by a.chat)
+      from don_aboneleri a where p_chat is null or a.chat = p_chat), '[]'::jsonb),
+    'kayitlar', coalesce((
+      select jsonb_agg(jsonb_build_object('anahtar', u.anahtar, 'denenebilir', don_denenebilir(u)))
+      from don_uyarilari u where u.gece = p_gece and u.mod = p_mod), '[]'::jsonb))
+$$;
+
+-- Tarlayı bu gece için üstlen. İki görev aynı anda çalışsa da yalnızca biri satırı alır; diğeri null görür.
+create or replace function public.don_sahiplen(p_anahtar text, p_gece date, p_mod text, p_tarla uuid, p_abone bigint) returns jsonb
+language sql volatile set search_path = public as $$
+  insert into don_uyarilari as u (anahtar, gece, mod, tarla_id, abone_chat)
+  values (p_anahtar, p_gece, p_mod, p_tarla, p_abone)
+  on conflict (anahtar, gece, mod) do update set
+    belirsiz = u.belirsiz or u.durum in ('gonderiliyor', 'belirsiz'),
+    durum = 'isleniyor', tarla_id = excluded.tarla_id, abone_chat = excluded.abone_chat, guncellendi = now()
+  where don_denenebilir(u)
+  returning jsonb_build_object('id', u.id, 'belirsiz', u.belirsiz)
+$$;
+
+-- Mesajdan hemen önce. false dönerse gönderilmez: çiftçi bu arada uyarıyı kapatmış ya da kaydını silmiştir.
+create or replace function public.don_gonderim_basla(p_id uuid, p_risk jsonb) returns boolean
+language plpgsql volatile set search_path = public as $$
+begin
+  update don_uyarilari u set durum = 'gonderiliyor', deneme = u.deneme + 1, guncellendi = now(), hata = null,
+    seviye = p_risk ->> 'seviye', hava_c = (p_risk ->> 'hava')::numeric, bitki_c = (p_risk ->> 'bitki')::numeric,
+    en_soguk = p_risk ->> 'enSoguk', guven = p_risk ->> 'guven'
+  where u.id = p_id and u.durum = 'isleniyor'
+    and (u.tarla_id is null or exists (
+      select 1 from tarlalar t join ciftciler c on c.id = t.ciftci_id where t.id = u.tarla_id and c.don_uyarisi));
+  return found;
+end $$;
+
+create or replace function public.don_sonuc(p_id uuid, p_durum text, p_hata text, p_mesaj_no bigint) returns void
+language plpgsql volatile set search_path = public as $$
+begin
+  update don_uyarilari set durum = p_durum, hata = left(p_hata, 300), mesaj_no = p_mesaj_no,
+    belirsiz = case when p_durum = 'gonderildi' then false else belirsiz or p_durum = 'belirsiz' end, guncellendi = now()
+  where id = p_id;
+  if p_durum = 'gonderildi' then
+    update ciftciler c set don_ilk_bilgi = now()
+    from don_uyarilari u join tarlalar t on t.id = u.tarla_id
+    where u.id = p_id and c.telegram_chat = (select telegram_chat from ciftciler where id = t.ciftci_id) and c.don_ilk_bilgi is null;
+  end if;
+end $$;
+
+create or replace function public.don_gorev_basla(p_gece date, p_mod text) returns uuid
+language sql volatile set search_path = public as $$
+  insert into don_gorevleri (gece, mod) values (p_gece, p_mod) returning id
+$$;
+create or replace function public.don_gorev_bitir(p_id uuid, p_ozet jsonb) returns void
+language sql volatile set search_path = public as $$
+  update don_gorevleri set bitti = now(), ozet = p_ozet where id = p_id
+$$;
+
+-- Bot: kuruma bağlı çiftçi uyarıyı yeniden açar (dönüş: kaç kayıt; 0 ise kuruma bağlı değildir)
+create or replace function public.don_kurum_ac(p_chat bigint) returns int
+language plpgsql volatile set search_path = public as $$
+declare n int;
+begin
+  update ciftciler c set don_uyarisi = true
+  where c.telegram_chat = p_chat and exists (select 1 from baglantilar b where b.ciftci_id = c.id);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+-- Bot: açık onaydan sonra kayıt aç
+create or replace function public.don_abone_ac(p_chat bigint, p_kod text) returns void
+language sql volatile set search_path = public as $$
+  insert into don_aboneleri (chat, kod) values (p_chat, p_kod)
+  on conflict (chat) do update set kod = excluded.kod, riza_tarihi = now(), guncellendi = now()
+$$;
+
+-- Bot: çiftçi yeni tarla bağlayınca kaydı ona geçer. p_kod null ise sadece kayıt var mı diye bakar.
+create or replace function public.don_abone_tasi(p_chat bigint, p_kod text) returns boolean
+language plpgsql volatile set search_path = public as $$
+begin
+  if p_kod is null then return exists (select 1 from don_aboneleri where chat = p_chat); end if;
+  update don_aboneleri set kod = p_kod, guncellendi = now() where chat = p_chat;
+  return found;
+end $$;
+
+-- Bot: kapat. Bot kaydı ve uyarı geçmişi silinir; kuruma bağlı çiftçide sadece otomatik uyarı durur.
+create or replace function public.don_kapat(p_chat bigint) returns jsonb
+language plpgsql volatile set search_path = public as $$
+declare a int; k int;
+begin
+  delete from don_aboneleri where chat = p_chat;
+  get diagnostics a = row_count;
+  update ciftciler set don_uyarisi = false where telegram_chat = p_chat;
+  get diagnostics k = row_count;
+  delete from don_uyarilari u using tarlalar t, ciftciler c
+  where u.tarla_id = t.id and t.ciftci_id = c.id and c.telegram_chat = p_chat;
+  return jsonb_build_object('abone', a, 'kurum', k);
+end $$;
+
+-- Supabase yeni fonksiyonları kendiliğinden anon'a açar; bunların hepsini kapat
+do $$
+declare f regprocedure;
+begin
+  for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ('don_denenebilir', 'don_is_listesi', 'don_sahiplen', 'don_gonderim_basla', 'don_sonuc',
+      'don_gorev_basla', 'don_gorev_bitir', 'don_kurum_ac', 'don_abone_ac', 'don_abone_tasi', 'don_kapat')
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated', f);
+    execute format('grant execute on function %s to service_role', f);
+  end loop;
+end $$;

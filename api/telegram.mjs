@@ -8,12 +8,14 @@
 //   TELEGRAM_BOT_TOKEN                       zorunlu
 //   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY kurum bağlantısı için (sitede zaten var)
 //   GROQ_API_KEY                             varsa sesli soru yazıya çevrilir (Whisper large v3)
+//   SUPABASE_SECRET_KEY                      "uyarıları aç / kapat" için (sunucu/don-abonelik.mjs)
 //   AZURE_SPEECH_KEY, AZURE_SPEECH_REGION    varsa cevap sesli de gönderilir (Türkçe sinirsel ses)
 // Webhook'u kurmak/kaldırmak: node telegram-bot/webhook-ayarla.mjs [--sil]
 
 import { createHash } from 'node:crypto'
 import { havaGetir } from '../tarla-site/src/risk.js'
 import { cevapYaz, tarlaOf } from './risk.mjs'
+import { uyariKomutu, uyariIsle, uyariNotu } from '../sunucu/don-abonelik.mjs'
 
 // Elle yapıştırırken tırnak, boşluk ya da "TELEGRAM_BOT_TOKEN=" kaçabiliyor: sadece anahtarın kendisini al
 export const anahtarAyikla = (v) => String(v || '').match(/(\d{6,}:[\w-]{20,})/)?.[1] || ''
@@ -44,7 +46,7 @@ async function tg(yontem, govde) {
   if (!j.ok) throw new Error(`${yontem}: ${j.description || r.status}`)
   return j.result
 }
-const yaz = (chat_id, text) => tg('sendMessage', { chat_id, text })
+const yaz = (chat_id, text, reply_markup) => tg('sendMessage', { chat_id, text, ...(reply_markup && { reply_markup }) })
 
 // Karşılama mesajını gönderip sabitler; tarla bilgisi bu mesajda durur
 async function kaydetVeSabitle(chat_id, text) {
@@ -62,14 +64,20 @@ async function tarlaOku(chat_id) {
 }
 
 async function kurumaBagla(token, chat) {
-  if (!SUPA_URL || !SUPA_ANON) return console.log('[telegram] kurum bağlantısı atlandı: Supabase bilgisi yok')
+  if (!SUPA_URL || !SUPA_ANON) {
+    console.log('[telegram] kurum bağlantısı atlandı: Supabase bilgisi yok')
+    return false
+  }
   const r = await fetch(`${SUPA_URL}/rest/v1/rpc/telegram_bagla`, {
     method: 'POST',
-    headers: { apikey: SUPA_ANON, Authorization: `Bearer ${SUPA_ANON}`, 'Content-Type': 'application/json' },
+    // Eski anon anahtarı JWT'dir (eyJ...); yeni sb_publishable_ anahtarı Authorization ile gönderilmez
+    headers: { apikey: SUPA_ANON, ...(SUPA_ANON.startsWith('eyJ') && { Authorization: `Bearer ${SUPA_ANON}` }), 'Content-Type': 'application/json' },
     body: JSON.stringify({ p_token: token, p_chat: chat }),
     signal: AbortSignal.timeout(10000),
   }).catch((e) => ({ ok: false, status: e.message }))
-  console.log(`[telegram] kurum bağlantısı: ${r.ok && (await r.json()) ? 'bağlandı' : `kayıt yok (${r.status})`}`)
+  const baglandi = r.ok && (await r.json()) === true
+  console.log(`[telegram] kurum bağlantısı: ${baglandi ? 'bağlandı' : `kayıt yok (${r.status})`}`)
+  return baglandi
 }
 
 // Telegram sesi (ogg/opus) -> yazı. GROQ_API_KEY varsa Groq Whisper, yoksa Azure Speech (aynı Azure anahtarı).
@@ -150,13 +158,20 @@ async function isle(m) {
 
   const k = KOD.exec(metin)
   if (k) {
-    if (k[2]) await kurumaBagla(k[2], chat)
-    return kaydetVeSabitle(chat, `Merhaba ${ad}! Tarlan kaydedildi 🌱\n\nBana sesli mesajla ya da yazarak soru sorabilirsin. Örneğin:\n• "Bu gece don var mı?"\n• "Tarlayı sulayayım mı?"\n• "Yarın ilaç atabilir miyim?"\n\n📌 Tarla kodu: ${k[1]}`)
+    const kurumda = k[2] ? await kurumaBagla(k[2], chat) : false
+    const not = await uyariNotu({ chat, kod: k[1], kurumda })
+    return kaydetVeSabitle(chat, `Merhaba ${ad}! Tarlan kaydedildi 🌱\n\nBana sesli mesajla ya da yazarak soru sorabilirsin. Örneğin:\n• "Bu gece don var mı?"\n• "Tarlayı sulayayım mı?"\n• "Yarın ilaç atabilir miyim?"${not}\n\n📌 Tarla kodu: ${k[1]}`)
   }
   if (m.location) {
     const konum = `${m.location.latitude.toFixed(5)},${m.location.longitude.toFixed(5)}`
-    return kaydetVeSabitle(chat, `Konumun kaydedildi 📍\nŞimdilik ürününü elma varsayıyorum. Ürününü seçmek için sitede tarlanı seçip "Telegram'a bağla"ya bas.\n\nŞimdi sor: "Bu gece don var mı?"\n\n📌 Konum: ${konum}`)
+    const not = await uyariNotu({ chat, kod: null })
+    return kaydetVeSabitle(chat, `Konumun kaydedildi 📍\nŞimdilik ürününü elma varsayıyorum. Ürününü seçmek için sitede tarlanı seçip "Telegram'a bağla"ya bas.\n\nŞimdi sor: "Bu gece don var mı?"${not}\n\n📌 Konum: ${konum}`)
   }
+
+  if (metin === '/sohbetno') return yaz(chat, `Sohbet numaran: ${chat}`)
+  const uyari = (komut) => uyariIsle(komut, { chat, ozel: m.chat.type === 'private', tarlaOku: () => tarlaOku(chat), yaz })
+  const komut = uyariKomutu(metin)
+  if (komut) return uyari(komut)
 
   const tarla = await tarlaOku(chat)
   if (!tarla) {
@@ -173,6 +188,8 @@ async function isle(m) {
       console.error(`[telegram] yazıya çevirme: ${e.message}`)
     }
     if (!soru) return yaz(chat, 'Sesini anlayamadım. Bir daha söyler misin, ya da yazarak sorar mısın?')
+    const sesliKomut = uyariKomutu(soru)
+    if (sesliKomut === 'ac' || sesliKomut === 'kapat') return uyari(sesliKomut)
     return soruyaCevap(chat, tarla, soru)
   }
   if (metin && !metin.startsWith('/')) return soruyaCevap(chat, tarla, metin)

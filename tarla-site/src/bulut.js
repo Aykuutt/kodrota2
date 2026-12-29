@@ -1,5 +1,6 @@
 // Sunucu (Supabase) bağlantısı: çiftçinin kuruma bağlanması ve verisinin eşitlenmesi, kurum paneli oturumu.
 // Çiftçi bir kuruma bağlanmadıkça hiçbir şey sunucuya gitmez; her şey eskisi gibi bu cihazda kalır.
+// (Botta "uyarıları aç" onayı ayrıdır: onu site değil bot yazar, bkz. sunucu/don-abonelik.mjs.)
 // Ayarlar: tarla-site/.env içinde VITE_SUPABASE_URL ve VITE_SUPABASE_ANON_KEY (bkz. docs/kurum-paneli-kurulum.md).
 import { hesapOku, defterOku, gecmisOku, tarlalaraKimlikVer, hepsiniSil } from './hesap.js'
 

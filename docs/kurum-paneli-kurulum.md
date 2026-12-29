@@ -12,7 +12,7 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 **Kim neyi görür?** Bunu veritabanının satır bazlı yetkisi (RLS) belirler, kurallar `supabase/sema.sql` dosyasında.
 - Çiftçi sadece kendi verisini görür.
 - Kurum sadece kendisine bağlanmış çiftçileri görür.
-- Kuruma bağlanmamış çiftçinin verisi sunucuya hiç gitmez.
+- Kuruma bağlanmamış çiftçinin verisi sunucuya gitmez. Tek istisna: botta açık onayla otomatik uyarıyı açarsa (aşağıda).
 
 **Çiftçi kimliği:** Çiftçi şifre girmez. Cihazına özel anonim bir oturum açılır. Tarayıcı verisi silinirse cihazdaki kayıtlar da gider. Kayıtlar duruyor ama oturum kaybolmuşsa, kayıtlı davet koduyla kendiliğinden yeniden bağlanır.
 
@@ -27,6 +27,22 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 2. Çiftçi botu bu linkle açınca `telegram-bot/telegram-kopru.mjs` sohbet numarasını Supabase'deki çiftçi kaydına yazar (`telegram_bagla`). Köprü Supabase bilgisini `tarla-site/.env` dosyasından okur. Köprünün bu anda çalışıyor olması gerekir.
 3. Kurum uyarı gönderince Vercel fonksiyonu mesajı doğrudan Telegram'a iletir; köprünün çalışması gerekmez.
 
+## Otomatik don uyarısı
+Her akşam 18.00–18.59 arasında `api/don-uyarisi.mjs` kayıtlı tarlalara bakar; o gece (sabah 10.00'a kadar) seviye "yüksek" ya da "çok yüksek" ise çiftçiye Telegram'dan yazar. 19.00–19.59 arasındaki ikinci çalışma sadece bakılmamış ya da hata vermiş tarlaları dener.
+- Kural `risk.js`'tedir, burada kopyası yoktur.
+- Kuruma bağlı çiftçide baştan açıktır (onay ekranında yazar). Diğer çiftçi botta "uyarıları aç" yazıp onaylar. İkisi de "uyarıları kapat" ile kapatır.
+- **Kayıtlar:** `don_gorevleri` her çalışmanın özeti, `don_uyarilari` tarla başına sonuç. O akşam `don_gorevleri`'nde satır yoksa görev çalışmamıştır.
+- **RLS:** Mevcut kurallar değişmedi. Görev `sb_secret_...` anahtarıyla çalışır; `don_*` tabloları ve fonksiyonları tarayıcıya kapalıdır.
+- **Çift mesaj:** Tarla + gece için tek kayıt açılır. Gittiği kesin olan mesaj tekrarlanmaz. Yanıt alınamadıysa bir kez daha denenir ve mesajda "ikinci kez gelmiş olabilir" yazar.
+
+Ayarlar (Vercel › Settings › Environment Variables, Production; değiştirince yeniden deploy et):
+- `SUPABASE_SECRET_KEY`: Supabase › Settings › API Keys › yeni secret key.
+- `CRON_SECRET`: en az 16 rastgele karakter.
+- `TEST_CHAT_ID`: bota `/sohbetno` yazınca gelen numara.
+- `DON_UYARI_MODU`: `canli` yazılmadıkça test modudur; sadece `TEST_CHAT_ID` sohbetinin tarlalarına bakılır.
+
+`/api/saglik` adresi ayarların tanımlı olup olmadığını gösterir (değerleri göstermez).
+
 ## Kurulum (bir kez, ekipten biri yapar)
 1. supabase.com'da ücretsiz hesap aç, **New project** de. Bölge olarak Frankfurt (eu-central-1) seç.
 2. **SQL Editor** › `supabase/sema.sql` dosyasının tamamını yapıştır › **Run**. Dosya her güncellendiğinde tamamını yeniden çalıştır; veri silinmez, eksikler eklenir.
@@ -40,7 +56,7 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 6. **Project Settings › API**: "Project URL" ve "anon public" anahtarını al.
    - Yerelde: `tarla-site/.env` dosyasına yaz (örnek: `tarla-site/.env.example`).
    - Vercel'de: proje `tarla-ajani` › Settings › Environment Variables › `VITE_SUPABASE_URL` ve `VITE_SUPABASE_ANON_KEY` (Production + Preview). Sonra yeniden deploy et.
-   - Anon anahtar tarayıcıya gider, gizli değildir. **service_role anahtarını hiçbir yere yazma.**
+   - Anon anahtar tarayıcıya gider, gizli değildir. Eski **service_role anahtarını hiçbir yere yazma.** Otomatik uyarının `sb_secret_...` anahtarı yalnızca Vercel'deki `SUPABASE_SECRET_KEY` değişkenine yazılır; `VITE_` ile başlayan değişkene, koda ve sohbete yazılmaz.
 
 ## Deneme
 1. `#kurum` › hesap aç › kurum oluştur › davet kodunu kopyala.
@@ -50,6 +66,5 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 
 ## Sonraki adımlar
 - Riskli tarlalara Telegram'dan toplu uyarı (n8n + kurum notu).
-- Her akşam bütün tarlaların riskini sunucuda hesaplayıp saklamak (panel daha hızlı açılır, geçmiş tutulur).
 - Kuruma mühendis ekleme ve çiftçileri mühendislere paylaştırma (`kurum_uyeleri.rol = 'muhendis'`).
 - Anonim girişi kötüye kullanıma karşı Supabase'de CAPTCHA (Turnstile).
