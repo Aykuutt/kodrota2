@@ -48,7 +48,8 @@ Kararlar:
 
 ## Kurum paneli (iş modeli: kuruma satış)
 - Kooperatif / ziraat odası / firma `#kurum` sayfasından davet koduyla bağlanan çiftçilerin gerçek tarlalarını görür. Sahte veri kullanılmaz.
-- Veri saklama: Supabase (`supabase/sema.sql`, RLS). Çiftçi kuruma bağlanmadıkça verisi sunucuya gitmez; bağlantıyı kaldırınca silinir.
+- Veri saklama: Supabase (`supabase/sema.sql`, RLS). Çiftçi kuruma bağlanmadıkça verisi sunucuya gitmez; bağlantıyı kaldırınca silinir. İstisna: botta açık onayla "uyarıları aç" (kapatınca silinir).
+- Otomatik don uyarısı: `api/don-uyarisi.mjs` her akşam çalışır, `DON_UYARI_MODU=canli` olmadıkça test modundadır. Gizli anahtar (`SUPABASE_SECRET_KEY`) sadece Vercel ortam değişkeninde.
 - Kurulum ve akış: `docs/kurum-paneli-kurulum.md`. Supabase hesabını ekip açar; anahtarlar sadece `tarla-site/.env` ve Vercel ortam değişkenlerinde.
 
 ## Saha görüşmesi

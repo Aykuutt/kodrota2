@@ -4,7 +4,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { istemci, bulutVar, KURUM_TURU } from './bulut.js'
 import { havaGetir, riskleriHesapla, SEVIYE_ADI, HAVA_KAYNAK } from './risk.js'
-import { URUNLER, SULAMA, EKIPMAN, urunBilgisi, onerilenDonem } from './urunler.js'
+import { URUNLER, SULAMA, EKIPMAN, urunBilgisi, gecerliProfil } from './urunler.js'
 import { donum, alanHesapla, adresBul, DEFTER_TUR, DEFTER_SIMGE } from './hesap.js'
 import { hafta, haftaHesapla, haftaHavasi, uyariSonrasi, csvYap } from './haftalikRapor.js'
 
@@ -16,14 +16,6 @@ const SIRA = { kritik: 0, yuksek: 1, orta: 2, bilgi: 2.5, dusuk: 3 }
 const RENK = { kritik: '#ff3b30', yuksek: '#ff9500', orta: '#ffcc00', bilgi: '#8e8e93', dusuk: '#34c759' }
 const sayi = (v, b = 0) => v.toLocaleString('tr-TR', { maximumFractionDigits: b })
 const riskli = (s) => s === 'kritik' || s === 'yuksek'
-
-// Kayıtlı profil eski olabilir: dönemi çiftçi elle seçmediyse bugünün tarihine göre güncelle
-function gecerliProfil(p) {
-  if (!p) return null
-  if (p.urun === 'diger') return p.urunAdi && p.urunTur ? p : null
-  if (!URUNLER[p.urun]) return null
-  return { ...p, donem: p.donemElle && URUNLER[p.urun].donemler[p.donem] ? p.donem : onerilenDonem(p.urun) }
-}
 
 function Kabuk({ children, ust }) {
   return (

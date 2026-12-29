@@ -1,4 +1,7 @@
 // Vercel fonksiyonu: GET /api/saglik -> sunucu ayakta mı, CDSE bilgileri tanımlı mı
+import { gizliAnahtarVar } from '../sunucu/supabase.mjs'
+import { uyariModu, testSohbeti } from '../sunucu/uyari-modu.mjs'
+
 export default function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
   res.status(200).json({
@@ -10,6 +13,13 @@ export default function handler(req, res) {
       botNo: (process.env.TELEGRAM_BOT_TOKEN || '').match(/(\d{6,}):/)?.[1] || null,
       sesliSoru: Boolean(process.env.GROQ_API_KEY || (process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION)),
       sesliCevap: Boolean(process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION),
+    },
+    // Otomatik don uyarısı: ayarlar tanımlı mı (değerleri gösterilmez)
+    donUyarisi: {
+      mod: uyariModu(),
+      supabaseAnahtari: gizliAnahtarVar(),
+      gorevAnahtari: (process.env.CRON_SECRET || '').length >= 16,
+      testSohbeti: testSohbeti() !== null,
     },
   })
 }

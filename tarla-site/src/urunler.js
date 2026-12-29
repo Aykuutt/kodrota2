@@ -124,6 +124,15 @@ export function onerilenDonem(urunId, tarih = new Date()) {
   return URUNLER[urunId].takvim[tarih.getMonth() + 1]
 }
 
+// Kayıtlı profil eski olabilir: dönemi çiftçi elle seçmediyse bugünün tarihine göre güncelle
+// (kurum paneli ve otomatik don uyarısı kullanır)
+export function gecerliProfil(p) {
+  if (!p) return null
+  if (p.urun === 'diger') return p.urunAdi && p.urunTur ? p : null
+  if (!URUNLER[p.urun]) return null
+  return { ...p, donem: p.donemElle && URUNLER[p.urun].donemler[p.donem] ? p.donem : onerilenDonem(p.urun) }
+}
+
 export function varsayilanProfil() {
   return { urun: 'elma', donem: onerilenDonem('elma'), sulama: 'damla', sonSulama: '', ekipman: 'yok', donemElle: false }
 }
