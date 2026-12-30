@@ -1,11 +1,12 @@
 -- Tarla Ajanı: kurum paneli veritabanı (Supabase / Postgres)
 -- Supabase > SQL Editor'e bu dosyanın tamamını yapıştırıp çalıştır. Tekrar çalıştırmak güvenlidir:
--- dosya güncellenince yine tamamını çalıştır, eksik sütun ve fonksiyonlar eklenir, veri silinmez.
+-- dosya güncellenince yine tamamını çalıştır, eksik sütun ve fonksiyonlar eklenir, veri silinmez
+-- (tek istisna: artık kullanılmayan eski telegram_token sütunu kaldırılır).
 --
 -- Kim neyi görür?
 --  * Çiftçi (anonim oturum): sadece kendi satırı, kendi tarlaları, kendi bağlantıları.
 --  * Kurum üyesi (e-posta ile giriş, yönetici ya da mühendis): sadece kendi kurumuna davet koduyla bağlanmış
---    çiftçiler, onların tarlaları, tarla defteri ve uyarı geçmişi.
+--    çiftçiler, onların tarlaları, tarla defteri ve uyarı geçmişi. Telegram bağlama anahtarını göremez.
 --  * Çiftçi bir kuruma bağlanmadıkça verisi sunucuya gönderilmez. Tek istisna: botta açık onayla "uyarıları aç"
 --    derse don_aboneleri'ne yazılır, "uyarıları kapat" deyince silinir.
 --  * Çiftçi bağlantıyı kaldırınca ciftciler satırı silinir; tarlaları ve bağlantıları da birlikte silinir.
@@ -60,7 +61,7 @@ alter table public.kurumlar add column if not exists ekip_kodu text unique;     
 alter table public.kurum_uyeleri add column if not exists eposta text;
 alter table public.ciftciler add column if not exists defter jsonb;                   -- tarla defteri (son 100)
 alter table public.ciftciler add column if not exists uyari_gecmisi jsonb;            -- günlük risk geçmişi (son 120)
-alter table public.ciftciler add column if not exists telegram_token text unique;     -- Telegram'ı bağlamak için tek kullanımlık değil, cihaza özel
+alter table public.ciftciler drop column if exists telegram_token;                    -- eski bağlama anahtarı: kurum okuyabiliyordu. Bağlı sohbetler (telegram_chat) kalır
 alter table public.ciftciler add column if not exists telegram_chat bigint;           -- bot sohbet numarası
 alter table public.tarlalar add column if not exists ada text check (char_length(ada) <= 10);       -- tapudaki ada no (çiftçi yazdıysa)
 alter table public.tarlalar add column if not exists parsel text check (char_length(parsel) <= 10); -- tapudaki parsel no
@@ -80,6 +81,16 @@ create table if not exists public.bildirimler (
 );
 create index if not exists bildirimler_kurum on public.bildirimler (kurum_id, tarih desc);
 
+-- Telegram bağlama anahtarı: çiftçi sitede "Telegram'a bağla"ya basınca üretilir, 15 dakika geçerlidir, bir kez kullanılır.
+-- Tablo tarayıcıya tamamen kapalıdır. Çiftçi kendi anahtarını sadece telegram_anahtari_al() cevabında görür;
+-- burada anahtarın kendisi değil özeti (sha256) durur.
+create table if not exists public.telegram_anahtarlari (
+  ciftci_id uuid primary key references public.ciftciler on delete cascade, -- çiftçi başına tek anahtar: yenisi öncekini geçersiz yapar
+  ozet text not null unique,
+  bitis timestamptz not null,
+  kullanildi timestamptz
+);
+
 -- ---------- Yardımcı: oturumdaki kullanıcının kurumları ----------
 -- security definer: politikalar içinde kurum_uyeleri'ne bakarken sonsuz döngüye girmesin
 create or replace function public.benim_kurumlarim() returns setof uuid
@@ -94,6 +105,8 @@ alter table public.ciftciler enable row level security;
 alter table public.tarlalar enable row level security;
 alter table public.baglantilar enable row level security;
 alter table public.bildirimler enable row level security;
+alter table public.telegram_anahtarlari enable row level security;
+revoke all on public.telegram_anahtarlari from anon, authenticated;
 
 drop policy if exists kurum_gor on public.kurumlar;
 create policy kurum_gor on public.kurumlar for select to authenticated using (
@@ -137,8 +150,8 @@ create policy bildirim_gor on public.bildirimler for select to authenticated
 -- ekleyip değiştirebilir. telegram_chat yalnızca telegram_bagla ile değişir; don_* sütunlarını sunucu yazar.
 -- Siteye yeni sütun eklenirse buraya da yazılmalı, yoksa eşitleme "permission denied" verir.
 revoke insert, update on public.ciftciler from anon, authenticated;
-grant insert (id, ad, soyad, telefon, guncellendi, defter, uyari_gecmisi, telegram_token),
-      update (id, ad, soyad, telefon, guncellendi, defter, uyari_gecmisi, telegram_token) on public.ciftciler to authenticated;
+grant insert (id, ad, soyad, telefon, guncellendi, defter, uyari_gecmisi),
+      update (id, ad, soyad, telefon, guncellendi, defter, uyari_gecmisi) on public.ciftciler to authenticated;
 
 -- ---------- İşlemler ----------
 -- Benzersiz kısa kod: TA-3F9A1C (çiftçi), EK-7B20DE (ekip)
@@ -239,15 +252,33 @@ begin
   return yeni;
 end $$;
 
+-- Site, "Telegram'a bağla"ya her basışta çağırır: oturumdaki çiftçiye yeni anahtar. null: çiftçinin sunucuda kaydı yok.
+create or replace function public.telegram_anahtari_al() returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare k text := replace(gen_random_uuid()::text, '-', '');
+begin
+  insert into telegram_anahtarlari (ciftci_id, ozet, bitis)
+  select id, encode(sha256(convert_to(k, 'UTF8')), 'hex'), now() + interval '15 minutes' from ciftciler where id = auth.uid()
+  on conflict (ciftci_id) do update set ozet = excluded.ozet, bitis = excluded.bitis, kullanildi = null;
+  if not found then return null; end if;
+  return k;
+end $$;
+
 -- Bot (api/telegram.mjs, gizli anahtarla) çağırır: çiftçi botu sitedeki bağlantıyla açınca sohbet numarası kaydına yazılır.
--- Token cihaza özel ve tahmin edilemez (12 karakter); sadece o çiftçinin satırını değiştirir.
--- Tarayıcıya kapalıdır: açık olsaydı kendi token'ını bilen biri başkasının sohbet numarasını kaydına bağlayabilirdi.
+-- Tarayıcıya kapalıdır: açık olsaydı çiftçi kendi anahtarıyla başkasının sohbet numarasını kaydına bağlayabilirdi.
 create or replace function public.telegram_bagla(p_token text, p_chat bigint)
 returns boolean language plpgsql security definer set search_path = public as $$
+declare kisi uuid; gecerli boolean;
 begin
-  if p_token !~ '^[a-z0-9]{12}$' then return false; end if;
-  update ciftciler set telegram_chat = p_chat where telegram_token = p_token;
-  return found;
+  select ciftci_id, kullanildi is null and bitis > now() into kisi, gecerli from telegram_anahtarlari
+  where ozet = encode(sha256(convert_to(p_token, 'UTF8')), 'hex') for update;
+  if gecerli then
+    update telegram_anahtarlari set kullanildi = now() where ciftci_id = kisi;
+    update ciftciler set telegram_chat = p_chat where id = kisi;
+    return true;
+  end if;
+  -- Aynı bağlantıya ikinci kez dokunan çiftçi: bu sohbet zaten bağlı, hiçbir şey değişmez
+  return exists (select 1 from ciftciler where id = kisi and telegram_chat = p_chat);
 end $$;
 
 -- Mühendis/yönetici listesi için e-postalar (eski üyelerde boş kalmış olabilir)
@@ -258,6 +289,8 @@ revoke all on function public.ekibe_katil(text) from public, anon;
 revoke all on function public.muhendis_ata(uuid, uuid) from public, anon;
 revoke all on function public.bildirim_kaydet(text, uuid[], int) from public, anon;
 revoke all on function public.telegram_bagla(text, bigint) from public, anon, authenticated;
+revoke all on function public.telegram_anahtari_al() from public, anon;
+grant execute on function public.telegram_anahtari_al() to authenticated;
 grant execute on function public.ekibe_katil(text) to authenticated;
 grant execute on function public.muhendis_ata(uuid, uuid) to authenticated;
 grant execute on function public.bildirim_kaydet(text, uuid[], int) to authenticated;

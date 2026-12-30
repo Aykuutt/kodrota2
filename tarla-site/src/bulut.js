@@ -36,19 +36,17 @@ export function baglantiOku() {
   try { return JSON.parse(localStorage.getItem(BAG)) } catch { return null }
 }
 
-// Telegram botunu kurum kaydına bağlamak için cihaza özel anahtar (12 karakter, a-z0-9).
-// Site "Telegram'a bağla" linkinin sonuna _k<anahtar> ekler; bot bunu Supabase'e yazar (telegram_bagla).
+// Telegram botunu kurum kaydına bağlayan anahtar. "Telegram'a bağla"ya her basışta sunucu yenisini üretir: 15 dakika geçerli,
+// tek kullanımlık, kurum göremez (sema.sql telegram_anahtarlari). Site onu linkin sonuna _k<anahtar> diye ekler, bot kullanır (telegram_bagla).
 // Sohbet numarasını site yazamaz: çiftçinin yazabildiği sütunlar supabase/sema.sql "Sütun izinleri" bölümündedir.
-function telegramToken() {
-  let t = localStorage.getItem('telegramToken')
-  if (!/^[a-z0-9]{12}$/.test(t || '')) {
-    const b = crypto.getRandomValues(new Uint8Array(12))
-    t = Array.from(b, (x) => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('')
-    localStorage.setItem('telegramToken', t)
-  }
-  return t
+export const kurumaBagli = () => bulutVar && !!baglantiOku()
+export async function telegramAnahtari() {
+  await esitle() // oturum, çiftçinin kaydı ve son tarlası sunucuda hazır olsun; bot tarlanın adını oradan okur
+  const sb = await istemci('ciftci')
+  const { data, error } = await sb.rpc('telegram_anahtari_al')
+  if (error || !data) throw new Error('Telegram bağlantısı şu an hazırlanamadı. Biraz sonra yeniden bas.')
+  return data
 }
-export const telegramEki = () => (bulutVar && baglantiOku() ? `_k${telegramToken()}` : '')
 
 // Çiftçinin şifresiz (anonim) oturumu: bu cihaza özel bir kimlik
 async function ciftciOturumu() {
@@ -140,7 +138,7 @@ async function esitleHemen() {
   const uyari_gecmisi = tarlalar.flatMap((t) => gecmis.filter((x) => x.tarla === t.bulutId).slice(-120))
   const kisi = await sb.from('ciftciler').upsert({
     id: uid, ad: h.ad || null, soyad: h.soyad || null, telefon: h.telefon || null, guncellendi: simdi,
-    defter: defterOku().slice(0, 100), uyari_gecmisi, telegram_token: telegramToken(),
+    defter: defterOku().slice(0, 100), uyari_gecmisi,
   })
   if (kisi.error) throw kisi.error
 

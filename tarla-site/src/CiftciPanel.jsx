@@ -14,28 +14,60 @@ import {
   alanHesapla, gecmiseEkle, tarlaEkle, aktifTarlaSec, aktifIndex, donum, tarlaSil, tarlayiGuncelle, adresBul,
 } from './hesap.js'
 import { kodla } from './telegramKodu.js'
-import { esitle, telegramEki } from './bulut.js'
+import { esitle, kurumaBagli, telegramAnahtari } from './bulut.js'
 import QRCode from 'qrcode'
 
 // Telegram botunun kullanıcı adı (BotFather'da verilen). Değiştirmek için tarla-site/.env: VITE_TELEGRAM_BOT=...
 const TELEGRAM_BOT = import.meta.env.VITE_TELEGRAM_BOT || 'TarlaAjaniBot'
 
 // ---------- Telegram'a bağla ----------
+// Kuruma bağlı çiftçide linkin sonuna _k<anahtar> eklenir: bot bunu görüp Telegram'ı kurum kaydına bağlar.
+// Anahtar tek kullanımlık ve süreli olduğu için o çiftçide link ve QR kod düğmeye basınca hazırlanır.
 function TelegramBagla({ merkez, profil }) {
+  const kurumlu = kurumaBagli()
+  const [anahtar, setAnahtar] = useState(null)
+  const [calisiyor, setCalisiyor] = useState(false)
+  const [hata, setHata] = useState('')
   const [qr, setQr] = useState(null)
-  // Kuruma bağlı çiftçide sona _k<anahtar> eklenir: bot bunu görüp kurumun uyarıları için Telegram'ı kayda bağlar
-  const link = `https://t.me/${TELEGRAM_BOT}?start=${kodla({ lat: merkez[1], lon: merkez[0] }, profil)}${telegramEki()}`
+  const adres = `https://t.me/${TELEGRAM_BOT}?start=${kodla({ lat: merkez[1], lon: merkez[0] }, profil)}`
+  const link = kurumlu ? anahtar && `${adres}_k${anahtar}` : adres
   useEffect(() => {
-    QRCode.toDataURL(link, { margin: 1, width: 280 }).then(setQr).catch(() => setQr(null))
+    let iptal = false
+    if (link) QRCode.toDataURL(link, { margin: 1, width: 280 }).then((x) => !iptal && setQr(x)).catch(() => {})
+    else setQr(null)
+    return () => { iptal = true }
   }, [link])
+
+  const hazirla = async (ac) => {
+    // Sekme tıklama anında açılır: cevap geldikten sonra açılsaydı tarayıcı engellerdi
+    const sekme = ac ? window.open('', '_blank') : null
+    if (sekme) { sekme.opener = null; sekme.document.body.textContent = 'Telegram açılıyor…' }
+    setCalisiyor(true); setHata('')
+    try {
+      const k = await telegramAnahtari()
+      setAnahtar(k)
+      if (ac) (sekme || window).location.href = `${adres}_k${k}`
+    } catch (e) {
+      sekme?.close()
+      setHata(e.message)
+    } finally {
+      setCalisiyor(false)
+    }
+  }
+
   return (
     <div className="ap-telegram">
       <div>
         <b>Verimo ile sesli konuş</b>
         <p>Tarlanı ve profilini Telegram botuna bağla. Sonra sesli mesajla "Bu gece don var mı?" diye sor.</p>
-        <a className="ap-dugme" href={link} target="_blank" rel="noreferrer">Telegram'a bağla</a>
+        {kurumlu
+          ? <button className="ap-dugme" disabled={calisiyor} onClick={() => hazirla(true)}>{calisiyor ? 'Hazırlanıyor…' : "Telegram'a bağla"}</button>
+          : <a className="ap-dugme" href={adres} target="_blank" rel="noreferrer">Telegram'a bağla</a>}
+        {hata ? <p className="ap-hata">{hata}</p> : kurumlu && anahtar && <p>Bağlantı 15 dakika geçerli ve bir kez kullanılır. Olmazsa düğmeye yeniden bas.</p>}
       </div>
-      {qr && <img src={qr} alt="Telegram bağlantısı için QR kod" />}
+      {qr
+        ? <img src={qr} alt="Telegram bağlantısı için QR kod" />
+        : kurumlu && <button className="ap-qr" disabled={calisiyor} onClick={() => hazirla(false)}>QR kodu göster</button>}
     </div>
   )
 }
