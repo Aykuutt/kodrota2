@@ -80,9 +80,10 @@ function ne(t, simdiT) {
   const saat = t.slice(11, 16)
   const fark = Math.round((Date.parse(g(t)) - Date.parse(g(simdiT))) / 864e5)
   const h = +t.slice(11, 13)
-  if (fark === 0) return `${h >= 18 ? 'bu akşam' : h < 7 ? 'bu gece' : 'bugün'} ${saat}`
-  if (fark === 1 && h < 7) return `bu gece ${saat}`
-  if (fark === 1) return `yarın ${saat}`
+  if (fark === 0) return `${h >= 18 ? 'bu akşam' : h < 7 ? 'bu gece' : h < 10 ? 'bu sabah' : 'bugün'} ${saat}`
+  // Gece yarısından sonra sorulursa ertesi günün 03.00'ü artık "bu gece" değildir
+  if (fark === 1 && h < 7 && +simdiT.slice(11, 13) >= 7) return `bu gece ${saat}`
+  if (fark === 1) return `${h >= 7 && h < 10 ? 'yarın sabah' : 'yarın'} ${saat}`
   return `${GUNLER[gunOf(t)]} ${saat}`
 }
 const top = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0)
@@ -100,10 +101,10 @@ const guvenDusur = (g) => GUVEN_SIRA[Math.min(2, GUVEN_SIRA.indexOf(g) + 1)]
 
 // ---- Don (MGM yöntemi: dönemin kritik eşiğiyle karşılaştırma, 4 gün) ----
 
-// Bugünden başlayarak her gün için en düşük sıcaklık ve o saatteki gökyüzü/rüzgâr
-function gunlukEnDusuk(saatler, simdi, gunSayisi = 4) {
+// Başlangıç saatinden itibaren her gün için en düşük sıcaklık ve o saatteki gökyüzü/rüzgâr
+function gunlukEnDusuk(saatler, bas, gunSayisi = 4) {
   const gunler = []
-  for (let k = simdi; k < saatler.length; k++) {
+  for (let k = bas; k < saatler.length; k++) {
     const s = saatler[k]
     const tarih = s.t.slice(0, 10)
     let g = gunler.at(-1)
@@ -125,8 +126,31 @@ function donSeviyesi(etkin, d) {
   return 'dusuk'
 }
 
-function ekipmanTavsiyesi(ekipman, en, simdiT, radyasyon) {
+// Önlemlerin sınırı. Kaynak: Snyder ve de Melo-Abreu (2005), FAO, "Frost Protection: fundamentals, practice, and
+// economics", cilt 1 (fao.org/4/y7223e): üstten yağmurlama yeterli debiyle yaklaşık -7 °C'ye kadar korur (bölüm 7);
+// örtü ince plastikte 1 °C, kalın plastikte 5 °C korur (bölüm 6), tarlayı suyla basma 3-4 °C (bölüm 7).
+// Bitki seviyesi ağır zarar eşiğinin 5 °C'den fazla altındaysa en iyi örtüyle bile ağır zarar eşiği aşılır.
+const YAGMURLAMA_SINIR = -7
+const ORTU_EN_FAZLA = 5
+const ONLEM_KAYNAK = `Önlemlerin sınırı: örtü en fazla yaklaşık ${ORTU_EN_FAZLA} °C korur, üstten yağmurlama yaklaşık ${YAGMURLAMA_SINIR} °C'ye kadar işe yarar (FAO, Frost Protection, 2005)`
+const agirEsik = (d) => d.t90 ?? d.t10
+const onlemYetmez = (ekipman, en, etkin, d) =>
+  ekipman === 'yagmurlama' ? en.sicaklik < YAGMURLAMA_SINIR : etkin < agirEsik(d) - ORTU_EN_FAZLA
+
+function ekipmanTavsiyesi(ekipman, { en, simdiT, anlik, radyasyon, etkin, d }) {
   const baslangic = ne(en.t, simdiT)
+  if (onlemYetmez(ekipman, en, etkin, d)) {
+    return ekipman === 'yagmurlama'
+      ? `Beklenen ${derece(en.sicaklik)}, üstten yağmurlamanın koruyabildiği sınırın (yaklaşık ${YAGMURLAMA_SINIR} °C) altında: yağmurlama yetmeyebilir, yanlış kullanım zararı artırabilir. Açmadan önce hemen ziraat mühendisine danış.`
+      : `Bu soğukta ${ekipman === 'ruzgar' ? 'rüzgâr makinesi, ' : ''}sulama ve örtü yetmeyebilir: bitki seviyesi ${d.t90 != null ? 'ağır zarar' : 'zarar'} eşiğinin ${r1(agirEsik(d) - etkin)} °C altında, en iyi örtü bile yaklaşık ${ORTU_EN_FAZLA} °C korur. Masrafa girmeden önce hemen ziraat mühendisine danış.`
+  }
+  // En soğuk andan önceki akşam geçtiyse akşam yapılacak iş önerilmez
+  const aksam = +en.t.slice(11, 13) >= 18 ? en.t.slice(0, 10) : new Date(Date.parse(en.t.slice(0, 10) + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10)
+  if (simdiT >= `${aksam}T21:00`) {
+    if (ekipman === 'yok') return `Toprağı sulamak için artık geç; ıslak toprağın ısı tutması için sulama dondan önce yapılır. Şimdi küçük ve hassas bitkileri elindeki örtüyle ört, en soğuk ana kadar (${baslangic}) tarlayı takip et, gün ısınınca zararı kontrol et.`
+    if (ekipman === 'ortu') return `Örtüyü daha sermediysen hemen ser; geç serilen örtü daha az ısı tutar. Sabah sıcaklık 0 °C'nin üstüne çıkınca kaldır (en soğuk an: ${baslangic}).`
+    if (ekipman === 'yagmurlama' && anlik <= 0) return `Hava şu an ${derece(anlik)}. Yağmurlama çalışıyorsa kapatma; sıcaklık yeniden 0 °C'nin üstüne çıkıp buz eriyene kadar sürdür. Daha açmadıysan geç başlamak zarar verebilir: açmadan önce ziraat mühendisine danış (en soğuk an: ${baslangic}).`
+  }
   switch (ekipman) {
     case 'yagmurlama':
       return `Sıcaklık 0 °C'ye inmeden üstten yağmurlamayı aç ve sıcaklık yeniden 0 °C'nin üstüne çıkıp buz eriyene kadar kapatma (en soğuk an: ${baslangic}).`
@@ -141,20 +165,24 @@ function ekipmanTavsiyesi(ekipman, en, simdiT, radyasyon) {
   }
 }
 
+// hava.bas: bakılacak ilk saatin sırası (verilmezse şimdi); hava.aralik: bakılan sürenin adı ("Bu gece"). İkisi de
+// sadece kısaltılmış aralık içindir (sunucu/gece.mjs); "şimdi" ve güven hesabı her zaman gerçek saate göredir.
 function don(hava, profil, analiz) {
   const urun = urunBilgisi(profil)
   const d = urun.donemler[profil.donem]
-  const { saatler, simdi } = hava
+  const { saatler, simdi, bas = simdi, aralik } = hava
+  const sure = aralik || '4 gün içinde'
   const simdiT = saatler[simdi].t
   const cukur = analiz?.arazi?.cukur
 
-  const gunler = gunlukEnDusuk(saatler, simdi).map((g) => {
+  const gunler = gunlukEnDusuk(saatler, bas).map((g) => {
     const radyasyon = g.en.bulut < 30 && g.en.ruzgar < 8
     // Açık ve rüzgârsız gecede bitki seviyesi 2 m'deki ölçümden daha soğuktur; çukurda soğuk hava birikir.
     const etkin = g.en.sicaklik - (radyasyon ? 1.5 : 0) - (cukur ? 1 : 0)
     return { ...g, radyasyon, etkin, seviye: donSeviyesi(etkin, d), kisa: GUN_KISA[gunOf(g.tarih)] }
   })
-  gunler.forEach((g, k) => {
+  gunler.forEach((g) => {
+    const k = Math.round((Date.parse(g.tarih) - Date.parse(simdiT.slice(0, 10))) / 864e5)
     g.etiket = k === 0 ? 'Bugün' : k === 1 ? 'Yarın' : g.kisa
     g.etiketUzun = k === 0 ? 'bugün' : k === 1 ? 'yarın' : GUNLER[gunOf(g.tarih)]
   })
@@ -162,19 +190,21 @@ function don(hava, profil, analiz) {
   const enKotu = [...gunler].sort((a, b) => SIRA[a.seviye] - SIRA[b.seviye] || a.etkin - b.etkin)[0]
   const en = enKotu.en
   const seviye = enKotu.seviye
+  const enSoguk = { t: en.t, ad: ne(en.t, simdiT) }
+  const neZaman = aralik ? en.t.slice(11, 16) : enKotu.etiketUzun
   const nedenler = []
 
   if (d.t10 == null) {
     return {
-      id: 'don', ad: 'Don', seviye: 'dusuk', gunler,
-      ozet: `${urun.ad} için tarlan şu an boş (ekim öncesi); dondan zarar görecek bitki yok. 4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiketUzun}).`,
-      nedenler: [`4 gün içinde en düşük sıcaklık ${ne(en.t, simdiT)}: ${derece(en.sicaklik)}`],
+      id: 'don', ad: 'Don', seviye: 'dusuk', gunler, enSoguk,
+      ozet: `${urun.ad} için tarlan şu an boş (ekim öncesi); dondan zarar görecek bitki yok. ${sure} en düşük ${derece(en.sicaklik)} (${neZaman}).`,
+      nedenler: [`${sure} en düşük sıcaklık ${enSoguk.ad}: ${derece(en.sicaklik)}`],
       guven: { seviye: 'yuksek', neden: 'Tarlada dondan etkilenecek bitki yok.' },
     }
   }
 
   nedenler.push(`${urun.ad}, ${d.ad.toLocaleLowerCase('tr-TR')} döneminde: ${derece(d.t10)} ve altında zarar başlar${d.t90 != null ? `, ${derece(d.t90)} ve altında ağır zarar` : ''}`)
-  nedenler.push(`En soğuk an ${ne(en.t, simdiT)}: hava ${derece(en.sicaklik)}`)
+  nedenler.push(`En soğuk an ${enSoguk.ad}: hava ${derece(en.sicaklik)}`)
   if (enKotu.radyasyon) nedenler.push(`O saatte gökyüzü açık (bulut %${en.bulut}) ve rüzgâr zayıf (${r1(en.ruzgar)} km/s): bitki seviyesi yaklaşık 1,5 °C daha soğuk olur`)
   else if (en.bulut < 30) nedenler.push(`O saatte gökyüzü açık (bulut %${en.bulut}) ama rüzgâr ${r1(en.ruzgar)} km/s: rüzgâr havayı karıştırdığı için bitki seviyesi havaya yakın`)
   else nedenler.push(`O saatte bulut %${en.bulut}, rüzgâr ${r1(en.ruzgar)} km/s: bulut ısı kaybını yavaşlatır, bitki seviyesi havaya yakın`)
@@ -187,15 +217,16 @@ function don(hava, profil, analiz) {
   let ozet, oneri = null
   if (seviye === 'kritik' || seviye === 'yuksek') {
     ozet = `${ne(en.t, simdiT)} civarı ${derece(en.sicaklik)}${bitki} bekleniyor. ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşik ${derece(d.t10)}: ${seviye === 'kritik' ? 'ağır zarar riski var.' : 'zarar riski var.'}`
-    oneri = ekipmanTavsiyesi(profil.ekipman, en, simdiT, enKotu.radyasyon)
+    oneri = ekipmanTavsiyesi(profil.ekipman, { en, simdiT, anlik: saatler[simdi].sicaklik, radyasyon: enKotu.radyasyon, etkin: enKotu.etkin, d })
+    if (onlemYetmez(profil.ekipman, en, enKotu.etkin, d)) nedenler.push(ONLEM_KAYNAK)
   } else if (seviye === 'orta') {
     ozet = `${ne(en.t, simdiT)} civarı ${derece(en.sicaklik)}${bitki} bekleniyor; ${urun.ad.toLocaleLowerCase('tr-TR')} için kritik eşik ${derece(d.t10)}'ye yakın.`
     oneri = `O gece tarlayı takip et${profil.ekipman !== 'yok' ? `, ${EKIPMAN[profil.ekipman].toLocaleLowerCase('tr-TR')} hazır olsun` : ''}.`
   } else {
     const pay = enKotu.etkin - d.t10
     ozet = PASIF.has(profil.donem)
-      ? `${urun.ad} şu an ${d.ad.toLocaleLowerCase('tr-TR')} döneminde ve ${derece(d.t10)}'ye kadar dayanır. 4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiketUzun}); eşiğin ${r1(pay)} °C üstünde, don riski yok.`
-      : `4 gün içinde en düşük ${derece(en.sicaklik)} (${enKotu.etiketUzun}). ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşiğin ${r1(pay)} °C üstünde; don riski yok.`
+      ? `${urun.ad} şu an ${d.ad.toLocaleLowerCase('tr-TR')} döneminde ve ${derece(d.t10)}'ye kadar dayanır. ${sure} en düşük ${derece(en.sicaklik)} (${neZaman}); eşiğin ${r1(pay)} °C üstünde, don riski yok.`
+      : `${sure} en düşük ${derece(en.sicaklik)} (${neZaman}). ${d.ad} dönemindeki ${urun.ad.toLocaleLowerCase('tr-TR')} için eşiğin ${r1(pay)} °C üstünde; don riski yok.`
   }
 
   // Hesap zinciri: hava sıcaklığından bitki seviyesine, oradan eşiğe
@@ -214,7 +245,7 @@ function don(hava, profil, analiz) {
     gNeden.push(`tahmin eşiğe çok yakın (fark ${r1(Math.abs(enKotu.etkin - d.t10))} °C), küçük bir sapma sonucu değiştirir`)
   }
 
-  return { id: 'don', ad: 'Don', seviye, ozet, oneri, nedenler, gunler, hesap, esik, guven: { seviye: guven, neden: gNeden.join('; ') + '.' }, kaynak: d.kaynak || urun.kaynak }
+  return { id: 'don', ad: 'Don', seviye, ozet, oneri, nedenler, gunler, hesap, esik, enSoguk, guven: { seviye: guven, neden: gNeden.join('; ') + '.' }, kaynak: d.kaynak || urun.kaynak }
 }
 
 // ---- Hastalık ----
@@ -271,12 +302,14 @@ function donEsiksiz(hava, profil, r) {
   const simdiT = hava.saatler[hava.simdi].t
   const g = [...r.gunler].sort((a, b) => a.etkin - b.etkin)[0]
   const ad = profil.urunAdi
+  // Dönem eskidiyse eski eşik kullanılmaz (urunler.js donemCoz)
+  const neden = profil.donemEski ? 'dönem bilgin eskidi, eski don eşiğini kullanmıyoruz' : 'don eşiğini bilmiyoruz'
   return {
-    id: r.id, ad: r.ad, seviye: 'bilgi', gunler: r.gunler.map((x) => ({ ...x, seviye: 'bilgi' })),
-    ozet: `${ad} için don eşiğini bilmiyoruz, o yüzden risk seviyesi veremiyoruz. 4 gün içinde en düşük ${derece(g.en.sicaklik)} (${ne(g.en.t, simdiT)}) bekleniyor${g.etkin <= 0 ? '; bitki seviyesinde sıfırın altına inebilir, ürünün dona hassassa önlem al' : ''}. Eşiği biliyorsan profiline yaz.`,
+    id: r.id, ad: r.ad, seviye: 'bilgi', ...(profil.donemEski && { seviyeAdi: 'Dönem eski' }), gunler: r.gunler.map((x) => ({ ...x, seviye: 'bilgi' })),
+    ozet: `${ad} için ${neden}, o yüzden risk seviyesi veremiyoruz. 4 gün içinde en düşük ${derece(g.en.sicaklik)} (${ne(g.en.t, simdiT)}) bekleniyor${g.etkin <= 0 ? '; bitki seviyesinde sıfırın altına inebilir, ürünün dona hassassa önlem al' : ''}. ${profil.donemEski ? 'Profilinden dönemi ve eşiği güncelle.' : 'Eşiği biliyorsan profiline yaz.'}`,
     nedenler: [
       `En soğuk an ${ne(g.en.t, simdiT)}: hava ${derece(g.en.sicaklik)}, tahmini bitki seviyesi ${derece(g.etkin)}`,
-      `${ad} listemizde yok: kritik sıcaklığını ziraat mühendisine sorup profiline ekleyebilirsin`,
+      profil.donemEski ? 'Dönem mevsimle değişir; kışın geçerli olan eşik ilkbaharda don riskini gizleyebilir' : `${ad} listemizde yok: kritik sıcaklığını ziraat mühendisine sorup profiline ekleyebilirsin`,
     ],
   }
 }

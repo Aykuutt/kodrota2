@@ -2,7 +2,7 @@
 import { rpc, gizliAnahtarVar } from './supabase.mjs'
 import { uyariKullanabilir } from './uyari-modu.mjs'
 import { coz } from '../tarla-site/src/telegramKodu.js'
-import { URUNLER } from '../tarla-site/src/urunler.js'
+import { tarlaBasligi } from './yer.mjs'
 
 const ONAY = '✅ Onaylıyorum, uyarıları aç'
 const VAZGEC = 'Vazgeç'
@@ -48,10 +48,10 @@ export async function uyariIsle(komut, { chat, ozel, tarlaOku, yaz }) {
     }
     const { profil } = coz(tarla.kod)
     if (komut === 'ac') {
-      return await yaz(chat, `Her akşam 18.00–20.00 arasında tarlanı (${URUNLER[profil.urun].ad}) otomatik kontrol ederim. O gece don riski varsa buradan yazarım, yoksa yazmam.\n\nBunun için sunucuda şunlar saklanır:\n• Telegram sohbet numaran\n• Tarlanın konumu\n• Ürün, dönem, don ekipmanı ve sulama bilgisi\n• Onay tarihin ve sana giden uyarıların kaydı\n\nBunları sadece uyarı göndermek için kullanırız. "Uyarıları kapat" yazınca hepsi silinir.\n\nOnaylıyor musun?`,
+      return await yaz(chat, `Her akşam 18.00–20.00 arasında tarlanı (${tarlaBasligi({ ad: tarla.ad, profil, yer: tarla.yer })}) otomatik kontrol ederim. O gece don riski varsa buradan yazarım, yoksa yazmam.\n\nBunun için sunucuda şunlar saklanır:\n• Telegram sohbet numaran\n• Tarlanın konumu ve yer adı (il, ilçe)\n• Ürün, dönem, don ekipmanı ve sulama bilgisi\n• Onay tarihin, sana giden uyarı ve sorular ile verdiğin cevaplar\n\nBunları sadece uyarı göndermek için kullanırız. "Uyarıları kapat" yazınca hepsi silinir.\n\nOnaylıyor musun?`,
         { keyboard: [[{ text: ONAY }], [{ text: VAZGEC }]], resize_keyboard: true, one_time_keyboard: true })
     }
-    await rpc('don_abone_ac', { p_chat: chat, p_kod: tarla.kod })
+    await rpc('don_abone_ac', { p_chat: chat, p_kod: tarla.kod, p_yer: tarla.yer ?? null })
     return await yaz(chat, 'Otomatik don uyarıların açıldı ✅\nDon riski olmayan akşam mesaj gelmez.\n\nKapatmak için "uyarıları kapat" yaz.', KAPALI_KLAVYE)
   } catch (e) {
     console.error(`[telegram] uyarı ayarı: ${e.message}`)
@@ -60,12 +60,11 @@ export async function uyariIsle(komut, { chat, ozel, tarlaOku, yaz }) {
 }
 
 // Çiftçi yeni tarla bağladı ya da konum gönderdi: karşılama mesajına eklenecek uyarı bilgisi
-export async function uyariNotu({ chat, kod, kurumda }) {
+export async function uyariNotu({ chat, kod, yer = null, kurumda }) {
   if (!gizliAnahtarVar()) return ''
   try {
-    if (!kod) return (await rpc('don_abone_tasi', { p_chat: chat, p_kod: null })) ? '\n\n❄️ Otomatik don uyarın önceki tarlan için açık kalıyor. Bu konuma geçirmek için sitede ürününü seçip "Telegram\'a bağla"ya bas.' : ''
-    coz(kod)
-    if (await rpc('don_abone_tasi', { p_chat: chat, p_kod: kod })) return '\n\n❄️ Otomatik don uyarın artık bu tarla için çalışıyor. Kapatmak için "uyarıları kapat" yaz.'
+    if (!kod) return (await rpc('don_abone_tasi', { p_chat: chat, p_kod: null, p_yer: null })) ? '\n\n❄️ Otomatik don uyarın önceki tarlan için açık kalıyor. Bu konuma geçirmek için sitede ürününü seçip "Telegram\'a bağla"ya bas.' : ''
+    if (await rpc('don_abone_tasi', { p_chat: chat, p_kod: kod, p_yer: yer })) return '\n\n❄️ Otomatik don uyarın artık bu tarla için çalışıyor. Kapatmak için "uyarıları kapat" yaz.'
     if (!uyariKullanabilir(chat)) return ''
     return kurumda
       ? '\n\n❄️ Kurumuna bağlı tarlaların her akşam otomatik kontrol edilir; don riski varsa buradan yazarım. Kapatmak için "uyarıları kapat" yaz.'

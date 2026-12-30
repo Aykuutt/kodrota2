@@ -4,8 +4,10 @@
 // Dil modeli kullanılmaz: cevap tamamen o tarlanın gerçek verisinden ve açıklanabilir kurallardan gelir.
 
 import { coz } from '../tarla-site/src/telegramKodu.js'
-import { havaGetir, riskleriHesapla, SEVIYE_ADI, yagisTuru } from '../tarla-site/src/risk.js'
+import { havaGetir, riskleriHesapla, donHesapla, SEVIYE_ADI, yagisTuru } from '../tarla-site/src/risk.js'
 import { URUNLER, PASIF, varsayilanProfil } from '../tarla-site/src/urunler.js'
+import { gunEkle, araligaKes, GECE_BITIS } from '../sunucu/gece.mjs'
+import { tarlaBasligi, koordinat } from '../sunucu/yer.mjs'
 
 // kod yoksa "konum=enlem,boylam" de kabul edilir (çiftçi Telegram'dan konum paylaştıysa); profil varsayılan olur
 export function tarlaOf(q) {
@@ -170,7 +172,7 @@ const EK = {
     const g = secilen && secilen.fark < 0 ? secilen : gunler.find((x) => x.fark === -1)
     // O gece: o gün 18:00 – ertesi gün 08:00 arası en soğuk an
     const ertesi = gunler.find((y) => y.fark === g.fark + 1)?.tarih
-    const gece = hava.saatler.filter((x) => (x.t.slice(0, 10) === g.tarih && +x.t.slice(11, 13) >= 18) || (x.t.slice(0, 10) === ertesi && +x.t.slice(11, 13) <= 8))
+    const gece = hava.saatler.slice(0, hava.simdi + 1).filter((x) => (x.t.slice(0, 10) === g.tarih && +x.t.slice(11, 13) >= 18) || (x.t.slice(0, 10) === ertesi && +x.t.slice(11, 13) <= 8))
     const enSoguk = gece.length ? gece.reduce((a, b) => (b.sicaklik < a.sicaklik ? b : a)) : null
     const ozet = `${gunBasligi(g)} en düşük ${C(g.min)}, en yüksek ${C(g.max)} oldu. ${g.yagis >= 0.2 ? `Toplam ${mm(g.yagis)} yağış düştü.` : 'Yağış olmadı.'}`
     const gecesi = enSoguk && `O gece en soğuk an ${saat(enSoguk.t)}: ${C(enSoguk.sicaklik)}.`
@@ -343,41 +345,88 @@ const EK = {
   },
 }
 
-export function cevapYaz(hava, profil, soru) {
+// Don sorusundaki zaman -> { ad, ilk, son }. Gün söylenmediyse en yakın gece. null: bütün günler ("bu hafta")
+// Sabah 10.00'a kadar olan saatler geceye dahildir: "bu gece" yarın sabahın donunu da kapsar.
+function donAraligi(s, hava, gunler) {
+  const simdi = hava.saatler[hava.simdi].t, bugun = simdi.slice(0, 10), saati = +simdi.slice(11, 13)
+  if (/hafta|önümüzdeki gün|onumuzdeki gun|\d+ gün|günlerde/.test(s)) return null
+  if (/bu sabah/.test(s) && saati < 10) return { ad: 'Bu sabah', ilk: simdi, son: bugun + GECE_BITIS }
+  const g = gunSec(s, gunler)
+  // 07.00'ye kadar içinde olunan gece, sonrasında gelen gece (sabahın kalan saatleriyle birlikte)
+  if (!g || g.fark === 0) return { ad: 'Bu gece', ilk: simdi, son: (saati < 7 ? bugun : gunEkle(bugun, 1)) + GECE_BITIS }
+  const gunu = g.fark === 1 ? 'Yarın' : g.gunAdi
+  if (/gece|akşam|aksam/.test(s)) return { ad: g.fark === 1 ? 'Yarın gece' : `${gunu} gecesi`, ilk: `${g.tarih}T18:00`, son: gunEkle(g.tarih, 1) + GECE_BITIS }
+  if (/sabah/.test(s)) return { ad: g.fark === 1 ? 'Yarın sabah' : `${gunu} sabahı`, ilk: `${g.tarih}T00:00`, son: g.tarih + GECE_BITIS }
+  return { ad: g.fark === 1 ? gunu : `${gunu} günü`, ilk: `${g.tarih}T00:00`, son: `${g.tarih}T23:00` }
+}
+
+const SEVIYE_SIRA = { dusuk: 0, orta: 1, yuksek: 2, kritik: 3 }
+const riskli = (r) => r.seviye === 'yuksek' || r.seviye === 'kritik'
+
+// Önce sorulan zamanı cevaplar; dışında daha büyük risk varsa tek cümleyle ekler
+function donCevabi(hava, gunler, s, profil) {
+  const dort = donHesapla(hava, profil, null)
+  const gunListesi = `Önümüzdeki günler: ${dort.gunler.map((g) => `${g.etiket} ${Math.round(g.en.sicaklik)}°`).join(', ')}`
+  const aralik = donAraligi(s, hava, gunler)
+  if (aralik && aralik.son > hava.saatler.at(-1).t) {
+    const ozet = `${aralik.ad} için tahmin henüz tamamlanmadı; bir gün sonra tekrar sor.`
+    return { yazi: [ozet, '', gunListesi], ses: ozet }
+  }
+  let r = dort, ek = ''
+  if (aralik) {
+    const kesit = araligaKes(hava, aralik.ilk, aralik.son)
+    r = donHesapla({ ...kesit, aralik: aralik.ad }, profil, null)
+    const sonra = kesit.saatler.length < hava.saatler.length ? donHesapla({ ...hava, bas: kesit.saatler.length }, profil, null) : null
+    const once = kesit.bas > hava.simdi ? donHesapla({ ...hava, saatler: hava.saatler.slice(0, kesit.bas) }, profil, null) : null
+    // Sorulandan önceki don her zaman, sonraki günlerin donu sorulandan büyükse söylenir
+    const diger = once && riskli(once) ? once
+      : sonra && SEVIYE_SIRA[sonra.seviye] > SEVIYE_SIRA[r.seviye] ? sonra : null
+    if (diger) ek = `${diger === once ? 'Ondan önce de dikkat' : 'Sonraki günlerde risk daha büyük'}: ${diger.enSoguk.ad} civarı ${C(diger.hesap[0].deger)} bekleniyor (${SEVIYE_ADI[diger.seviye].toLocaleLowerCase('tr-TR')}).`
+  }
+  return {
+    yazi: [`Don · ${aralik?.ad || '4 gün'}: ${SEVIYE_ADI[r.seviye]}`, r.ozet, r.oneri && `👉 ${buyukHarf(r.oneri)}`, ek && `⚠ ${ek}`, '', gunListesi].filter((x) => x != null && x !== false),
+    ses: [r.ozet, r.oneri, ek].filter(Boolean).join(' '), nedenler: r.nedenler,
+  }
+}
+
+// tarla: { ad, yer } (varsa) cevabın başında görünür
+export function cevapYaz(hava, profil, soru, tarla = {}) {
   const s = (soru || '').toLocaleLowerCase('tr-TR')
-  const ekKonu = ekKonuBul(s)
-  if (EK[ekKonu]) {
-    const urun = URUNLER[profil.urun]
-    const gunler = gunlereBol(hava)
-    const disari = ['sicaklik', 'yagmur_zaman', 'ilac', 'ruzgar'].includes(ekKonu) && tahminDisi(s, gunler)
+  const gunler = gunlereBol(hava)
+  let ekKonu = ekKonuBul(s)
+  // "Dün gece don var mıydı", öğlen sorulan "bu sabah don oldu mu"
+  const gecmisDon = ekKonu === 'don' && (gunSec(s, gunler)?.fark < 0 || (/bu sabah/.test(s) && +hava.saatler[hava.simdi].t.slice(11, 13) >= 10))
+  if (gecmisDon) ekKonu = 'gecmis'
+  const baslik = `🌱 ${tarlaBasligi({ ad: tarla.ad, yer: tarla.yer, profil })}`
+  if (EK[ekKonu] || ekKonu === 'don') {
+    const disari = ['sicaklik', 'yagmur_zaman', 'ilac', 'ruzgar', 'don'].includes(ekKonu) && tahminDisi(s, gunler)
     const sonGun = gunler.at(-1).gunAdi
     const c = disari
       ? { yazi: [`${disari} için henüz tahmin yok; elimdeki tahmin ${sonGun} gününe kadar. ${sonGun} sonrasını bir iki gün sonra tekrar sor.`], ses: `${disari} için henüz tahmin yok, tahmin ${sonGun} gününe kadar.` }
-      : EK[ekKonu](hava, gunler, s, profil)
-    const yazi = [`🌱 ${urun.ad} · ${urun.donemler[profil.donem].ad}`, '', ...c.yazi, ...(c.nedenler?.length ? ['', 'Neden?', ...c.nedenler.map((n) => `• ${n}`)] : [])].join('\n')
+      : (EK[ekKonu] || donCevabi)(hava, gunler, s, profil)
+    const t10 = gecmisDon && URUNLER[profil.urun].donemler[profil.donem].t10
+    if (t10 != null && t10 !== false) c.yazi.push(`Bu dönemde zarar ${C(t10)} ve altında başlar. Sıcaklıklar hava modelinden; tarlanda ölçülmüş değer değil.`)
+    const yazi = [baslik, '', ...c.yazi, ...(c.nedenler?.length ? ['', 'Neden?', ...c.nedenler.map((n) => `• ${n}`)] : [])].join('\n')
     return { konu: ekKonu, yazi: yazi.replace(/\n{3,}/g, '\n\n').trim(), ses: sesMetni(c.ses) }
   }
-  // Don, hastalık, sulama ve genel özet: sitedeki risk kurallarının cevabı (eski davranış)
-  return riskCevabi(hava, profil, ekKonu === 'genel' ? soru : ekKonu)
+  // "Soğuk vurur mu, zarar görür mü" gibi don kelimesi geçmeyen sorular da don cevabına gider
+  const konu = konuBul(ekKonu === 'genel' ? soru : ekKonu)
+  if (konu === 'don') return cevapYaz(hava, profil, `don var mı ${s}`, tarla)
+  // Hastalık, sulama ve genel özet: sitedeki risk kurallarının cevabı
+  return riskCevabi(hava, profil, konu, baslik)
 }
 
-function riskCevabi(hava, profil, soru) {
-  const konu = konuBul(soru)
+function riskCevabi(hava, profil, konu, baslik) {
   const { liste, oncelikli } = riskleriHesapla(hava, profil, null)
-  const urun = URUNLER[profil.urun]
-  const baslik = `${urun.ad} · ${urun.donemler[profil.donem].ad}`
   const bul = (id) => liste.find((r) => r.id === id)
 
   let yazi, ses
   if (konu === 'genel') {
-    yazi = [`🌱 ${baslik}`, '', oncelikli.ozet, oncelikli.oneri && `👉 ${oncelikli.oneri}`, '', ...liste.map((r) => `• ${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}`)].join('\n')
+    yazi = [baslik, '', oncelikli.ozet, oncelikli.oneri && `👉 ${oncelikli.oneri}`, '', ...liste.map((r) => `• ${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}`)].join('\n')
     ses = [oncelikli.ozet, oncelikli.oneri, ...liste.filter((r) => r !== oncelikli).map((r) => `${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}.`)].join(' ')
   } else {
     const r = bul(konu)
-    const ek = konu === 'don' && r.gunler
-      ? `\nÖnümüzdeki günler: ${r.gunler.map((g) => `${g.etiket} ${Math.round(g.en.sicaklik)}°`).join(', ')}`
-      : ''
-    yazi = [`🌱 ${baslik}`, '', `${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}`, r.ozet, r.oneri && `👉 ${r.oneri}`, ek, '', 'Neden?', ...r.nedenler.map((n) => `• ${n}`)].join('\n')
+    yazi = [baslik, '', `${r.ad}: ${r.seviyeAdi || SEVIYE_ADI[r.seviye]}`, r.ozet, r.oneri && `👉 ${r.oneri}`, '', 'Neden?', ...r.nedenler.map((n) => `• ${n}`)].join('\n')
     ses = [r.ozet, r.oneri].filter(Boolean).join(' ')
   }
   return { konu, yazi: yazi.replace(/\n{3,}/g, '\n\n'), ses: sesMetni(ses) }
@@ -393,7 +442,7 @@ export default async function handler(req, res) {
   }
   try {
     const hava = await havaGetir(tarla.lat, tarla.lon)
-    const c = cevapYaz(hava, tarla.profil, req.query.soru)
+    const c = cevapYaz(hava, tarla.profil, req.query.soru, { yer: koordinat(tarla.lat, tarla.lon) })
     if (tarla.varsayilan) c.yazi += '\n\nNot: Profilin bilinmediği için elma varsaydım. Ürününü seçmek için sitede tarlanı seçip "Telegram\'a bağla"ya bas.'
     return res.status(200).json({ ...c, konum: [tarla.lat, tarla.lon] })
   } catch (e) {

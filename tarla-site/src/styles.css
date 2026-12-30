@@ -762,6 +762,10 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .ap-notkart b { font-size: 0.92rem; }
 .ap-notkart p { margin: 4px 0 0; font-size: 0.86rem; line-height: 1.45; color: #3a3a3c; }
 
+.ap-donem { margin: 0 0 14px; background: rgba(255, 204, 0, 0.16); }
+.ap-donem .ap-dugme { margin-top: 10px; }
+.ap-donem .ap-metin { display: block; margin: 8px auto 0; }
+
 /* ---- Sonuç: Riskler ---- */
 .ap-risk { margin-bottom: 8px; border-radius: 14px; background: rgba(118, 118, 128, 0.08); overflow: hidden; }
 .ap-risk summary { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; cursor: pointer; list-style: none; }

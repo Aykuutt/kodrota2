@@ -2,74 +2,80 @@
 // riskli olana Telegram'dan yaz, sonucu kaydet. Kural burada tekrar yazılmaz, risk.js'ten çağrılır.
 
 import { havaGetir, donHesapla, SEVIYE_ADI, GUVEN_ADI, HAVA_KAYNAK } from '../tarla-site/src/risk.js'
-import { gecerliProfil } from '../tarla-site/src/urunler.js'
-import { coz } from '../tarla-site/src/telegramKodu.js'
+import { donemCoz, soruAnahtari, guncelleAnahtari } from '../tarla-site/src/urunler.js'
+import { hamCoz, kodTarihle } from '../tarla-site/src/telegramKodu.js'
+import { yerAdi } from '../tarla-site/src/yerAdi.js'
+import { geceTarihi, geceyeKes } from './gece.mjs'
+import { koordinat, tarlaBasligi, metre } from './yer.mjs'
+import { telegramaGonder } from './telegram-gonder.mjs'
+import { sorulariGonder } from './don-sorulari.mjs'
 
-const GECE_BITIS = '10:00' // en soğuk an gün doğumu civarıdır; sabah 10'a kadar bakılır
 const PARALEL = 5
 const HAVA_SURE = 15000
 
 const bekle = (ms) => new Promise((r) => setTimeout(r, ms))
 const buyukHarf = (s) => s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1)
 
-// Önümüzdeki gecenin bittiği sabahın tarihi (Türkiye saati). Gece yarısından sonra çalışırsa içinde olunan gece.
-export function geceTarihi(simdi = new Date()) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(simdi).map((x) => [x.type, x.value]))
-  const gun = Date.parse(`${p.year}-${p.month}-${p.day}T12:00:00Z`) + (+p.hour < 10 ? 0 : 864e5)
-  return new Date(gun).toISOString().slice(0, 10)
-}
-
-// Saatleri gecenin sonunda keser. Sadece sondan kesildiği için "simdi" konumu değişmez.
-// Eksik ölçüm varsa hata verir: boş sıcaklık hesapta 0 °C sayılır ve yanlış karar çıkar.
-export function geceyeKes(hava, gece) {
-  const son = hava.saatler.findIndex((s) => s.t > `${gece}T${GECE_BITIS}`)
-  const saatler = son < 0 ? hava.saatler : hava.saatler.slice(0, son)
-  const ileri = saatler.slice(hava.simdi)
-  if (!ileri.length || saatler.at(-1).t !== `${gece}T${GECE_BITIS}`) throw new Error('Hava verisi bu geceyi kapsamıyor')
-  if (ileri.some((s) => ![s.sicaklik, s.bulut, s.ruzgar].every(Number.isFinite))) throw new Error('Hava verisinde eksik saat var')
-  return { ...hava, saatler }
-}
-
 // Sohbet + konum (yaklaşık 11 m). Aynı tarla iki kayıtta da dursa tek uyarı gider.
 const anahtarOf = (chat, lat, lon) => `${chat}:${Math.round(lat * 1e4)}_${Math.round(lon * 1e4)}`
-const metre = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (a.lon - b.lon) * 111320 * Math.cos((a.lat * Math.PI) / 180))
+
+// Çiftçinin "hâlâ çiçekte mi?" cevabını kurumdaki tarlanın profiline uygular. Profil siteden geldiği için cevap ayrı
+// durur; sitedeki seçim ile Telegram'daki cevaptan hangisi daha yeniyse o geçerlidir. (Bot kaydında cevap koda yazılır.)
+function cevaplariUygula(p, sorular) {
+  if (!p || p.urun === 'diger') return p
+  for (const q of sorular) {
+    if (!q.cevap || (p.donemElle && q.donem !== p.donem) || Date.parse(q.cevap_zamani) < Date.parse(p.donemTarih)) continue
+    p = { ...p, donem: q.donem, donemElle: q.cevap === 'evet', donemTarih: q.cevap_zamani }
+  }
+  return p
+}
 
 // Veritabanı listesini tek biçime getirir, aynı tarlayı teke indirir ve bu gece işi bitenleri çıkarır
-export function isleriHazirla({ tarlalar, aboneler, kayitlar }) {
+export function isleriHazirla({ tarlalar, aboneler, kayitlar, sorular = [] }, simdi = new Date()) {
   const isler = new Map()
   const bozuk = []
+  // Bugün geçerli dönem; eskidiyse çiftçiye sorulacak ya da hatırlatılacak iş (don-sorulari.mjs)
+  const donemi = (anahtar, ham, kurumda) => {
+    const l = sorular.filter((q) => q.anahtar === anahtar)
+    const p = kurumda ? cevaplariUygula(ham, l) : ham
+    const soruldu = (p?.donemElle && l.find((q) => q.donem_anahtari === soruAnahtari(p))?.gonderildi) || null
+    const c = donemCoz(p, simdi, soruldu)
+    const bekleyen = c.sor ? { tur: 'soru', donem: p.donem, takvim: c.takvim, anahtar: soruAnahtari(p) }
+      : c.eski ? { tur: 'guncelle', donem: p.donem, anahtar: guncelleAnahtari(p, simdi) } : null
+    return { profil: c.profil, bekleyen }
+  }
   for (const t of tarlalar) {
     const [lat, lon] = Array.isArray(t.merkez) ? t.merkez.map(Number) : []
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) { bozuk.push(t.id); continue }
     const anahtar = anahtarOf(t.chat, lat, lon)
-    if (!isler.has(anahtar)) isler.set(anahtar, { anahtar, chat: t.chat, tarla: t.id, abone: null, kisi: t.kisi, ad: t.ad, lat, lon, profil: gecerliProfil(t.profil), arazi: t.arazi, ilk: t.ilk })
+    if (!isler.has(anahtar)) isler.set(anahtar, { anahtar, chat: t.chat, tarla: t.id, abone: null, kisi: t.kisi, ad: t.ad, yer: yerAdi(t) || koordinat(lat, lon), lat, lon, ...donemi(anahtar, t.profil, true), arazi: t.arazi, ilk: t.ilk })
   }
   const kurumdakiler = [...isler.values()]
   for (const a of aboneler) {
     let c
-    try { c = coz(a.kod) } catch { bozuk.push('bot kaydı'); continue }
+    // Tarihi olmayan eski kodda dönem, kaydın açıldığı gün seçilmiş sayılır
+    try { c = hamCoz(kodTarihle(a.kod, Date.parse(a.tarih)), simdi) } catch { bozuk.push('bot kaydı'); continue }
     // Aynı çiftçinin aynı tarlası kurumda da kayıtlı: arazi bilgisi olan kurum kaydı kullanılır
     if (kurumdakiler.some((k) => k.chat === a.chat && metre(k, c) < 150)) continue
     const anahtar = anahtarOf(a.chat, c.lat, c.lon)
-    isler.set(anahtar, { anahtar, chat: a.chat, tarla: null, abone: a.chat, kisi: null, ad: null, lat: c.lat, lon: c.lon, profil: c.profil, arazi: null, ilk: false })
+    isler.set(anahtar, { anahtar, chat: a.chat, tarla: null, abone: a.chat, kisi: null, ad: null, yer: a.yer || koordinat(c.lat, c.lon), lat: c.lat, lon: c.lon, ...donemi(anahtar, c.profil, false), arazi: null, ilk: false })
   }
   const durum = new Map(kayitlar.map((k) => [k.anahtar, k.denenebilir]))
-  const liste = [...isler.values()].filter((i) => durum.get(i.anahtar) !== false)
+  const hepsi = [...isler.values()]
+  const liste = hepsi.filter((i) => durum.get(i.anahtar) !== false)
   // Önce hiç bakılmamış tarlalar, sonra yeniden denenecekler
   liste.sort((a, b) => durum.has(a.anahtar) - durum.has(b.anahtar))
-  return { liste, toplam: isler.size, bozuk: bozuk.length }
+  return { liste, hepsi, bozuk: bozuk.length }
 }
 
 export function mesajYaz(is, r, { mod, tekrar }) {
   return [
     ...(mod === 'test' ? ['🧪 TEST'] : []),
     `❄️ Don uyarısı · ${SEVIYE_ADI[r.seviye]} risk`,
+    `🌾 ${tarlaBasligi(is)}`,
     ...(tekrar ? ['(Bu uyarı ikinci kez gelmiş olabilir.)'] : []),
     '',
-    `${is.kisi ? `Merhaba ${is.kisi}, ` : ''}🌾 ${is.ad || 'Tarlan'}:`,
-    r.ozet,
+    `${is.kisi ? `Merhaba ${is.kisi}. ` : ''}${r.ozet}`,
     ...(r.oneri ? ['', `✅ Ne yapmalı? ${buyukHarf(r.oneri)}`] : []),
     '',
     'Neden?',
@@ -82,26 +88,6 @@ export function mesajYaz(is, r, { mod, tekrar }) {
     'Uyarı almak istemezsen "uyarıları kapat" yaz.',
     HAVA_KAYNAK,
   ].join('\n').slice(0, 4000)
-}
-
-// Sonuç: { durum: 'gonderildi', mesajNo } | { durum: 'hata' } (Telegram reddetti, gitmediği kesin)
-//      | { durum: 'belirsiz' } (zaman aşımı, bağlantı kopması ya da Telegram sunucu hatası)
-export async function telegramaGonder(bot, chat_id, text) {
-  for (let deneme = 0; ; deneme++) {
-    let r, j
-    try {
-      r = await fetch(`https://api.telegram.org/bot${bot}/sendMessage`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id, text }), signal: AbortSignal.timeout(20000),
-      })
-      j = await r.json()
-    } catch (e) {
-      return { durum: 'belirsiz', hata: `Telegram yanıtı alınamadı (${e.name})` }
-    }
-    if (j?.ok) return { durum: 'gonderildi', mesajNo: j.result?.message_id ?? null }
-    if (r.status === 429 && deneme === 0 && j?.parameters?.retry_after <= 10) { await bekle(j.parameters.retry_after * 1000); continue }
-    return { durum: r.status >= 400 && r.status < 500 ? 'hata' : 'belirsiz', hata: `Telegram ${r.status}: ${j?.description || 'bilinmeyen yanıt'}` }
-  }
 }
 
 const sureli = (soz, ms) => {
@@ -125,6 +111,7 @@ async function tarlayiIsle(is, { db, bot, gece, mod }) {
   let r
   try {
     if (!is.profil) return await sonuc('degerlendirilemedi', 'Ürün profili yok')
+    if (is.profil.donemEski) return await sonuc('degerlendirilemedi', 'Dönem bilgisi eskidi, eski eşik kullanılmadı')
     if (is.profil.urun === 'diger' && is.profil.donem !== 'bos' && is.profil.esik == null) return await sonuc('degerlendirilemedi', 'Bu ürünün don eşiği bilinmiyor')
     const hava = geceyeKes(await sureli(havaGetir(is.lat, is.lon), HAVA_SURE), gece)
     r = donHesapla(hava, is.profil, is.arazi ? { arazi: is.arazi } : null)
@@ -136,9 +123,8 @@ async function tarlayiIsle(is, { db, bot, gece, mod }) {
   }
 
   const havaC = r.hesap[0].deger, bitkiC = r.hesap.at(-1).deger
-  const enSoguk = r.gunler.find((g) => g.en.sicaklik === havaC && g.etkin === bitkiC)?.en.t ?? null
   const metin = mesajYaz(is, r, { mod, tekrar: kayit.belirsiz })
-  const basladi = await db('don_gonderim_basla', { p_id: kayit.id, p_risk: { seviye: r.seviye, hava: havaC, bitki: bitkiC, enSoguk, guven: r.guven.seviye } })
+  const basladi = await db('don_gonderim_basla', { p_id: kayit.id, p_risk: { seviye: r.seviye, hava: havaC, bitki: bitkiC, enSoguk: r.enSoguk.t, guven: r.guven.seviye } })
   if (!basladi) return 'atlandi' // çiftçi bu arada uyarıyı kapattı
   const g = await telegramaGonder(bot, is.chat, metin)
   return sonuc(g.durum, g.hata ?? null, g.mesajNo ?? null)
@@ -150,11 +136,12 @@ export async function donGorevi({ db, bot, mod, testChat, sureMs, simdi = new Da
   const t0 = Date.now()
   const gece = geceTarihi(simdi)
   const gorev = await db('don_gorev_basla', { p_gece: gece, p_mod: mod })
-  const ozet = { toplam: 0, zatenTamam: 0, gonderildi: 0, risk_yok: 0, degerlendirilemedi: 0, hata: 0, belirsiz: 0, atlandi: 0, bakilmadi: 0 }
+  const ozet = { toplam: 0, zatenTamam: 0, gonderildi: 0, risk_yok: 0, degerlendirilemedi: 0, hata: 0, belirsiz: 0, atlandi: 0, bakilmadi: 0, soru: 0, hatirlatma: 0, soruHatasi: 0 }
+  const sureVar = () => Date.now() - t0 < sureMs
   try {
-    const { liste, toplam, bozuk } = isleriHazirla(await db('don_is_listesi', { p_gece: gece, p_mod: mod, p_chat: mod === 'test' ? testChat : null }))
-    Object.assign(ozet, { toplam: toplam + bozuk, zatenTamam: toplam - liste.length, hata: bozuk, bakilmadi: liste.length })
-    for (let i = 0; i < liste.length && Date.now() - t0 < sureMs; i += PARALEL) {
+    const { liste, hepsi, bozuk } = isleriHazirla(await db('don_is_listesi', { p_gece: gece, p_mod: mod, p_chat: mod === 'test' ? testChat : null }), simdi)
+    Object.assign(ozet, { toplam: hepsi.length + bozuk, zatenTamam: hepsi.length - liste.length, hata: bozuk, bakilmadi: liste.length })
+    for (let i = 0; i < liste.length && sureVar(); i += PARALEL) {
       await Promise.all(liste.slice(i, i + PARALEL).map(async (is) => {
         let durum = 'hata'
         try { durum = await tarlayiIsle(is, { db, bot, gece, mod }) } catch (e) {
@@ -164,6 +151,8 @@ export async function donGorevi({ db, bot, mod, testChat, sureMs, simdi = new Da
         ozet.bakilmadi--
       }))
     }
+    // Uyarılar bitti; kalan sürede eskiyen dönemler sorulur
+    await sorulariGonder({ isler: hepsi, db, bot, mod, sureVar, ozet })
   } catch (e) {
     ozet.gorevHatasi = e.message
     throw e
