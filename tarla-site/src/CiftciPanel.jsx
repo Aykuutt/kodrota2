@@ -281,7 +281,7 @@ function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
             : 'Bu dönemde tarlada dondan etkilenecek bitki yok.'}
           {p.donemElle && (gecerli.donemElle
             ? ` Kendin seçtiğin dönem ${DONEM_SURE.elle} gün geçerlidir, sonra takvime göre yeniden bakarız.`
-            : ` Takvime göre kış uykusu bitti; don hesabında ${urun.donemler[oneri].ad.toLocaleLowerCase('tr-TR')} dönemini kullanırız.`)}
+            : ` Takvime göre bu tarihte kış uykusu yok; don hesabında ${urun.donemler[oneri].ad.toLocaleLowerCase('tr-TR')} dönemini kullanırız.`)}
         </p>}
 
         <h3>Nasıl suluyorsun?</h3>
