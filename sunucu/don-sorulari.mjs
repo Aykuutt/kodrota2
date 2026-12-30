@@ -15,6 +15,7 @@ const PARALEL = 5
 const test = (mod) => (mod === 'test' ? '🧪 TEST\n' : '')
 const derece = (v) => `${v.toLocaleString('tr-TR')} °C`
 
+export const donemDugmesi = (metin) => metin === EVET || metin === HAYIR
 // Düğmeye basılan ya da elle yazılan "evet" / "hayır": true | false | null
 export function donemCevabi(metin) {
   const s = metin.toLocaleLowerCase('tr-TR').replace(/[^\p{L}\s]/gu, '').replace(/\s+/g, ' ').trim()

@@ -124,7 +124,7 @@ async function tarlayiIsle(is, { db, bot, gece, mod }) {
 
   const havaC = r.hesap[0].deger, bitkiC = r.hesap.at(-1).deger
   const metin = mesajYaz(is, r, { mod, tekrar: kayit.belirsiz })
-  const basladi = await db('don_gonderim_basla', { p_id: kayit.id, p_risk: { seviye: r.seviye, hava: havaC, bitki: bitkiC, enSoguk: r.enSoguk.t, guven: r.guven.seviye } })
+  const basladi = await db('don_gonderim_basla', { p_id: kayit.id, p_risk: { seviye: r.seviye, hava: havaC, bitki: bitkiC, enSoguk: r.enSoguk.t, guven: r.guven.seviye, baslik: tarlaBasligi(is) } })
   if (!basladi) return 'atlandi' // çiftçi bu arada uyarıyı kapattı
   const g = await telegramaGonder(bot, is.chat, metin)
   return sonuc(g.durum, g.hata ?? null, g.mesajNo ?? null)

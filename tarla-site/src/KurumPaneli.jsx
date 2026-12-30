@@ -6,7 +6,7 @@ import { istemci, bulutVar, KURUM_TURU } from './bulut.js'
 import { havaGetir, riskleriHesapla, SEVIYE_ADI, HAVA_KAYNAK } from './risk.js'
 import { URUNLER, SULAMA, EKIPMAN, urunBilgisi, gecerliProfil } from './urunler.js'
 import { donum, alanHesapla, adresBul, DEFTER_TUR, DEFTER_SIMGE } from './hesap.js'
-import { hafta, haftaHesapla, haftaHavasi, uyariSonrasi, csvYap } from './haftalikRapor.js'
+import { hafta, haftaHesapla, haftaHavasi, uyariSonrasi, donYuzdesi, csvYap } from './haftalikRapor.js'
 
 // Kurum paneli (#kurum): kooperatif / ziraat odası / firma, davet koduyla bağlanan çiftçilerin
 // gerçek tarlalarını görür. Veri Supabase'den gelir (satır bazlı yetki: sadece kendi çiftçileri);
@@ -379,7 +379,7 @@ function Panel({ sb, kurum, rol, uid, eposta, cikis }) {
     yan = <TopluUyari sb={sb} adaylar={riskliTarlalar} riskler={riskler} onKapat={() => setUyariAcik(false)} onGonderildi={yukle} />
   } else if (sekme === 'rapor') {
     yan = tarlalar
-      ? <Rapor kurum={kurum} tarlalar={tarlalar} riskler={riskler} bildirimler={bildirimler} baglantilar={baglantilar} ekip={ekip} muhendisi={muhendisi} ozet={ozet} onSec={setSecili} />
+      ? <Rapor sb={sb} kurum={kurum} tarlalar={tarlalar} riskler={riskler} bildirimler={bildirimler} baglantilar={baglantilar} ekip={ekip} muhendisi={muhendisi} ozet={ozet} onSec={setSecili} />
       : <p className="kp-ikincil">Yükleniyor…</p>
   } else if (sekme === 'ekip') {
     yan = <Ekip kurum={kurum} ekip={ekip} baglantilar={baglantilar} yonetici={yonetici} uid={uid} />
@@ -686,7 +686,32 @@ function dosyaIndir(ad, metin) {
   setTimeout(() => URL.revokeObjectURL(u), 1000)
 }
 
-function Rapor({ kurum, tarlalar, riskler, bildirimler, baglantilar, ekip, muhendisi, ozet, onSec }) {
+// Otomatik don uyarıları tuttu mu? Uyarı giden gecenin sabahında çiftçiye sorulur (sunucu/sabah-gorevi.mjs)
+function DonOzeti({ don, buHafta }) {
+  if (!don) return <p className="kp-ikincil">Yükleniyor…</p>
+  if (don.hata) return <p className="kp-mesaj hata">Don uyarısı kayıtları alınamadı. Biraz sonra tekrar dene.</p>
+  if (!don.gonderilen) return <p className="kp-kutu kp-ikincil">{buHafta ? 'Bu' : 'O'} hafta otomatik don uyarısı gitmedi.</p>
+  const yuzde = donYuzdesi(don)
+  return (
+    <>
+      <div className="kp-sayilar">
+        <div><b>{don.gonderilen}</b><span>gönderilen uyarı</span></div>
+        <div><b>{don.cevap}</b><span>gelen cevap</span></div>
+        <div><b>{don.vurdu}</b><span>“vurdu”</span></div>
+        <div><b>{don.vurmadi}</b><span>“vurmadı”</span></div>
+      </div>
+      <p className="kp-kutu">
+        {don.sorulan < don.gonderilen && `${don.sorulan} uyarının sabahında soru ulaştı. `}
+        {!don.cevap ? 'Henüz cevap yok.' : yuzde != null
+          ? `“Vurdu” oranı %${yuzde} (${don.vurdu}/${don.vurdu + don.vurmadi} net cevap).`
+          : 'Cevap az olduğu için yüzde yerine sayıları yazıyoruz.'}
+        {don.bilmiyor > 0 && ` ${don.bilmiyor} cevap “bilmiyorum”.`}
+      </p>
+    </>
+  )
+}
+
+function Rapor({ sb, kurum, tarlalar, riskler, bildirimler, baglantilar, ekip, muhendisi, ozet, onSec }) {
   const [geri, setGeri] = useState(0)
   const h = useMemo(() => hafta(geri), [geri])
   const v = useMemo(() => haftaHesapla({ tarlalar, riskler, bildirimler, baglantilar, h }), [tarlalar, riskler, bildirimler, baglantilar, h])
@@ -702,6 +727,15 @@ function Rapor({ kurum, tarlalar, riskler, bildirimler, baglantilar, ekip, muhen
     haftaHavasi(tarlalar, h, bolgeAdi).then((x) => !iptal && setHava(x)).catch(() => !iptal && setHava({ hata: true }))
     return () => { iptal = true }
   }, [h, adresAraniyor, tarlalar.length])
+
+  // Otomatik don uyarıları ve sabah cevapları: null yükleniyor | { gonderilen, cevap, ... } | { hata }
+  const [don, setDon] = useState(null)
+  useEffect(() => {
+    let iptal = false
+    setDon(null)
+    sb.rpc('kurum_don_ozeti', { p_bas: h.bas, p_bit: h.bit }).then(({ data, error }) => !iptal && setDon(error || !data ? { hata: true } : data))
+    return () => { iptal = true }
+  }, [h, sb])
 
   const dagilim = useMemo(() => {
     const m = new Map()
@@ -752,7 +786,7 @@ function Rapor({ kurum, tarlalar, riskler, bildirimler, baglantilar, ekip, muhen
           <span>{geri === 0 ? 'Bu hafta' : geri === 1 ? 'Geçen hafta' : `${geri} hafta önce`}</span>
           <button aria-label="Sonraki hafta" disabled={geri === 0} onClick={() => setGeri(geri - 1)}>›</button>
         </div>
-        <button className="kp-dugme" disabled={!hazir || !hava} onClick={yazdir}>{hazir && hava ? 'Yazdır / PDF' : 'Hazırlanıyor…'}</button>
+        <button className="kp-dugme" disabled={!hazir || !hava || !don} onClick={yazdir}>{hazir && hava && don ? 'Yazdır / PDF' : 'Hazırlanıyor…'}</button>
         <button className="kp-dugme ikincil" disabled={!hazir} onClick={excel}>Excel'e indir</button>
       </div>
 
@@ -851,6 +885,12 @@ function Rapor({ kurum, tarlalar, riskler, bildirimler, baglantilar, ekip, muhen
             </div>
           </>
         ) : <p className="kp-kutu kp-ikincil">{v.buHafta ? 'Bu' : 'O'} hafta toplu uyarı gönderilmedi.</p>}
+      </section>
+
+      <section>
+        <h3>Don uyarıları tuttu mu? <span className="kp-ikincil">(otomatik uyarı, çiftçi cevabı)</span></h3>
+        <DonOzeti don={don} buHafta={v.buHafta} />
+        <p className="kp-kaynak">Uyarı giden gecenin sabahında çiftçiye “Dün gece don vurdu mu?” diye soruyoruz. Yalnızca uyarı giden gecelere soruyoruz; kaçırdığımız donları bu yöntem göstermez. Cevap çiftçinin gözlemidir, sıcaklık ölçümü değildir. Test uyarıları sayılmaz; otomatik uyarıyı kapatan çiftçinin kayıtları silindiği için burada yoktur.</p>
       </section>
 
       {v.buHafta && (v.eksik.ulasilamaz.length + v.eksik.telegramsiz.length + v.eksik.urunsuz.length + v.eksik.sessiz.length + tarlasiz > 0) && (

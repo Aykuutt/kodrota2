@@ -3,6 +3,7 @@
 //  * bildirimler: kurumun gönderdiği toplu uyarılar
 //  * riskler: şu anki 4 günlük tahmin, çiftçi panelindeki kurallarla (risk.js)
 //  * hava: o haftanın günlük sıcaklık ve yağışı (Open-Meteo)
+//  * don özeti: otomatik don uyarıları ve "Dün gece don vurdu mu?" cevapları (sema.sql kurum_don_ozeti, sadece sayılar)
 // Kayıt yoksa sıfır gibi gösterilmez; "kayıt yok" denir.
 
 const GUN_MS = 864e5
@@ -108,6 +109,10 @@ export function haftaHesapla({ tarlalar, riskler, bildirimler, baglantilar, h, s
     oncelik, dikkat, eksik,
   }
 }
+
+// "Vurdu" yüzdesi (net cevap: vurdu + vurmadı). 30'dan az cevapta null: tek bir cevap bile oranı 3 puandan çok oynatır.
+const YUZDE_EN_AZ = 30
+export const donYuzdesi = ({ vurdu, vurmadi }) => (vurdu + vurmadi >= YUZDE_EN_AZ ? Math.round((vurdu / (vurdu + vurmadi)) * 100) : null)
 
 // Haftanın gerçek havası, bölge bölge. Yakın tarlalar (yaklaşık 10 km) tek noktada toplanır.
 export async function haftaHavasi(tarlalar, h, bolgeAdi, bugun = new Date()) {

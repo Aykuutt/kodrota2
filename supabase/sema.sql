@@ -273,7 +273,7 @@ grant execute on function public.benim_kurumlarim() to authenticated;
 
 -- ============================================================================
 -- Otomatik don uyarısı (api/don-uyarisi.mjs, her akşam)
--- Bu bölümdeki tablo ve fonksiyonlara tarayıcı (anon / authenticated) hiç erişemez; sadece sunucudaki
+-- Bu bölümdeki don_* tablo ve fonksiyonlarına tarayıcı (anon / authenticated) hiç erişemez; sadece sunucudaki
 -- gizli anahtar (service_role yetkisi) kullanır. Yukarıdaki RLS kuralları aynen geçerlidir.
 -- ============================================================================
 alter table public.ciftciler add column if not exists don_uyarisi boolean not null default true; -- "uyarıları kapat" deyince false
@@ -310,6 +310,15 @@ create table if not exists public.don_uyarilari (
 );
 create index if not exists don_uyarilari_tarla on public.don_uyarilari (tarla_id);
 create index if not exists don_uyarilari_abone on public.don_uyarilari (abone_chat);
+create index if not exists don_uyarilari_gece on public.don_uyarilari (gece);
+
+-- Ertesi sabah sorulan "Dün gece don vurdu mu?" (api/sabah-sorusu.mjs). Cevap o gecenin uyarı kaydında durur.
+alter table public.don_uyarilari add column if not exists baslik text;               -- uyarıdaki tarla satırı: ad, ürün, dönem, yer
+alter table public.don_uyarilari add column if not exists sabah_durum text
+  check (sabah_durum in ('gonderiliyor', 'gonderildi', 'belirsiz', 'hata'));         -- boş: sorulmadı
+alter table public.don_uyarilari add column if not exists sabah_zamani timestamptz;
+alter table public.don_uyarilari add column if not exists cevap text check (cevap in ('vurdu', 'vurmadi', 'bilmiyor'));
+alter table public.don_uyarilari add column if not exists cevap_zamani timestamptz;
 
 -- Her çalışmanın özeti. O akşam satır yoksa görev hiç çalışmamıştır; bitti boşsa yarıda kesilmiştir.
 create table if not exists public.don_gorevleri (
@@ -320,6 +329,7 @@ create table if not exists public.don_gorevleri (
   mod text not null,
   ozet jsonb
 );
+alter table public.don_gorevleri add column if not exists tur text not null default 'aksam' check (tur in ('aksam', 'sabah'));
 
 -- Eskiyen dönem için sorulan soru ve hatırlatma (sunucu/don-sorulari.mjs). Aynı kayıt için bir kez gider.
 create table if not exists public.don_donem_sorulari (
@@ -405,7 +415,7 @@ language plpgsql volatile set search_path = public as $$
 begin
   update don_uyarilari u set durum = 'gonderiliyor', deneme = u.deneme + 1, guncellendi = now(), hata = null,
     seviye = p_risk ->> 'seviye', hava_c = (p_risk ->> 'hava')::numeric, bitki_c = (p_risk ->> 'bitki')::numeric,
-    en_soguk = p_risk ->> 'enSoguk', guven = p_risk ->> 'guven'
+    en_soguk = p_risk ->> 'enSoguk', guven = p_risk ->> 'guven', baslik = left(p_risk ->> 'baslik', 200)
   where u.id = p_id and u.durum = 'isleniyor'
     and (u.tarla_id is null or exists (
       select 1 from tarlalar t join ciftciler c on c.id = t.ciftci_id where t.id = u.tarla_id and c.don_uyarisi));
@@ -425,9 +435,10 @@ begin
   end if;
 end $$;
 
-create or replace function public.don_gorev_basla(p_gece date, p_mod text) returns uuid
+drop function if exists public.don_gorev_basla(date, text); -- p_tur eklendi
+create or replace function public.don_gorev_basla(p_gece date, p_mod text, p_tur text default 'aksam') returns uuid
 language sql volatile set search_path = public as $$
-  insert into don_gorevleri (gece, mod) values (p_gece, p_mod) returning id
+  insert into don_gorevleri (gece, mod, tur) values (p_gece, p_mod, p_tur) returning id
 $$;
 create or replace function public.don_gorev_bitir(p_id uuid, p_ozet jsonb) returns void
 language sql volatile set search_path = public as $$
@@ -520,7 +531,71 @@ begin
   return true;
 end $$;
 
--- Bot: kapat. Bot kaydı ve uyarı geçmişi silinir; kuruma bağlı çiftçide sadece otomatik uyarı durur.
+-- ---------- Sabah sorusu: "Dün gece don vurdu mu?" ----------
+-- Uyarının gittiği sohbet, kaydın anahtarının başındadır ("sohbet:enlem_boylam")
+create or replace function public.don_uyari_sohbeti(u public.don_uyarilari) returns bigint
+language sql immutable set search_path = public as $$ select split_part(u.anahtar, ':', 1)::bigint $$;
+
+-- Soru sorulabilir mi: uyarısı kesin gitmiş, henüz sorulmamış, çiftçi uyarıyı kapatmamış ve Telegram'ını değiştirmemiş
+create or replace function public.don_sabah_sorulabilir(u public.don_uyarilari) returns boolean
+language sql stable set search_path = public as $$
+  select u.durum = 'gonderildi' and u.sabah_durum is null and (u.tarla_id is null or exists (
+    select 1 from tarlalar t join ciftciler c on c.id = t.ciftci_id
+    where t.id = u.tarla_id and c.don_uyarisi and c.telegram_chat = don_uyari_sohbeti(u)))
+$$;
+
+create or replace function public.don_sabah_listesi(p_gece date, p_mod text, p_chat bigint) returns jsonb
+language sql stable set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'chat', don_uyari_sohbeti(u), 'anahtar', u.anahtar, 'baslik', u.baslik,
+    'hava', u.hava_c, 'bitki', u.bitki_c, 'en_soguk', u.en_soguk) order by u.olusturuldu, u.id), '[]'::jsonb)
+  from don_uyarilari u
+  where u.gece = p_gece and u.mod = p_mod and (p_chat is null or don_uyari_sohbeti(u) = p_chat) and don_sabah_sorulabilir(u)
+$$;
+
+-- Mesajdan hemen önce. Bir kez true döner: soru tekrarlanmaz, gitmese de yeniden denenmez.
+create or replace function public.don_sabah_sahiplen(p_id uuid) returns boolean
+language plpgsql volatile set search_path = public as $$
+begin
+  update don_uyarilari u set sabah_durum = 'gonderiliyor', sabah_zamani = now() where u.id = p_id and don_sabah_sorulabilir(u);
+  return found;
+end $$;
+
+create or replace function public.don_sabah_sonuc(p_id uuid, p_durum text) returns void
+language sql volatile set search_path = public as $$
+  update don_uyarilari set sabah_durum = p_durum where id = p_id
+$$;
+
+-- Bot: düğme cevabı. Sadece sorulmuş kayıt için ve uyarının gittiği sohbetten kabul edilir; son cevap geçerlidir.
+create or replace function public.don_sabah_cevap(p_id uuid, p_chat bigint, p_cevap text) returns boolean
+language plpgsql volatile set search_path = public as $$
+begin
+  update don_uyarilari u set cevap = p_cevap, cevap_zamani = case when u.cevap = p_cevap then u.cevap_zamani else now() end
+  where u.id = p_id and u.sabah_durum is not null and don_uyari_sohbeti(u) = p_chat;
+  return found;
+end $$;
+
+-- Bot: son 24 saatte sorulmuş, cevaplanmamış sabah sorusu var mı (elle yazılan "evet" hangi soruya, belli olsun)
+create or replace function public.don_sabah_bekleyen(p_chat bigint) returns boolean
+language sql stable set search_path = public as $$
+  select exists (select 1 from don_uyarilari u where u.sabah_durum in ('gonderildi', 'belirsiz') and u.cevap is null
+    and u.sabah_zamani > now() - interval '24 hours' and don_uyari_sohbeti(u) = p_chat)
+$$;
+
+-- Haftalık kurum raporu: sadece oturumdaki kişinin kurumuna bağlı çiftçiler, sadece sayılar. Test kayıtları sayılmaz.
+-- Gece, bittiği sabahın tarihiyle haftaya girer. (Bu, bölümün tarayıcıya açık tek fonksiyonudur; satır döndürmez.)
+create or replace function public.kurum_don_ozeti(p_bas date, p_bit date) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('gonderilen', count(*), 'sorulan', count(*) filter (where u.sabah_durum = 'gonderildi'), 'cevap', count(u.cevap),
+    'vurdu', count(*) filter (where u.cevap = 'vurdu'), 'vurmadi', count(*) filter (where u.cevap = 'vurmadi'),
+    'bilmiyor', count(*) filter (where u.cevap = 'bilmiyor'))
+  from don_uyarilari u join tarlalar t on t.id = u.tarla_id
+  where u.mod = 'canli' and u.durum = 'gonderildi' and u.gece between p_bas and p_bit
+    and exists (select 1 from baglantilar b where b.ciftci_id = t.ciftci_id and b.kurum_id in (select benim_kurumlarim()))
+$$;
+revoke all on function public.kurum_don_ozeti(date, date) from public, anon;
+grant execute on function public.kurum_don_ozeti(date, date) to authenticated;
+
+-- Bot: kapat. Bot kaydı, uyarı geçmişi, sorular ve cevaplar silinir; kuruma bağlı çiftçide sadece otomatik uyarı durur.
 create or replace function public.don_kapat(p_chat bigint) returns jsonb
 language plpgsql volatile set search_path = public as $$
 declare a int; k int;
@@ -542,7 +617,8 @@ begin
   for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('don_denenebilir', 'don_is_listesi', 'don_sahiplen', 'don_gonderim_basla', 'don_sonuc',
       'don_gorev_basla', 'don_gorev_bitir', 'don_kurum_ac', 'don_abone_ac', 'don_abone_tasi', 'don_kapat',
-      'don_sohbet_tarlalari', 'don_soru_sahiplen', 'don_soru_sonuc', 'don_acik_soru', 'don_donem_cevap')
+      'don_sohbet_tarlalari', 'don_soru_sahiplen', 'don_soru_sonuc', 'don_acik_soru', 'don_donem_cevap',
+      'don_uyari_sohbeti', 'don_sabah_sorulabilir', 'don_sabah_listesi', 'don_sabah_sahiplen', 'don_sabah_sonuc', 'don_sabah_cevap', 'don_sabah_bekleyen')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to service_role', f);

@@ -30,8 +30,8 @@ export async function uyariIsle(komut, { chat, ozel, tarlaOku, yaz }) {
   try {
     if (komut === 'kapat') {
       const s = await rpc('don_kapat', { p_chat: chat })
-      if (s.kurum) return await yaz(chat, 'Otomatik don uyarıların kapandı. Kurumundaki kaydın duruyor; mühendisin sana yine elle uyarı gönderebilir.\n\nYeniden açmak için "uyarıları aç" yaz.', KAPALI_KLAVYE)
-      return await yaz(chat, s.abone ? 'Otomatik don uyarıların kapandı. Kaydın ve uyarı geçmişin sunucudan silindi.\n\nYeniden açmak için "uyarıları aç" yaz.' : 'Otomatik uyarın zaten kapalı, sunucuda kaydın yok.', KAPALI_KLAVYE)
+      if (s.kurum) return await yaz(chat, 'Otomatik don uyarıların kapandı. Uyarı geçmişin ve cevapların silindi. Kurumundaki kaydın duruyor; mühendisin sana yine elle uyarı gönderebilir.\n\nYeniden açmak için "uyarıları aç" yaz.', KAPALI_KLAVYE)
+      return await yaz(chat, s.abone ? 'Otomatik don uyarıların kapandı. Kaydın, uyarı geçmişin ve cevapların sunucudan silindi.\n\nYeniden açmak için "uyarıları aç" yaz.' : 'Otomatik uyarın zaten kapalı, sunucuda kaydın yok.', KAPALI_KLAVYE)
     }
 
     if (!uyariKullanabilir(chat)) return await yaz(chat, HAZIR_DEGIL, KAPALI_KLAVYE)
@@ -48,7 +48,7 @@ export async function uyariIsle(komut, { chat, ozel, tarlaOku, yaz }) {
     }
     const { profil } = coz(tarla.kod)
     if (komut === 'ac') {
-      return await yaz(chat, `Her akşam 18.00–20.00 arasında tarlanı (${tarlaBasligi({ ad: tarla.ad, profil, yer: tarla.yer })}) otomatik kontrol ederim. O gece don riski varsa buradan yazarım, yoksa yazmam.\n\nBunun için sunucuda şunlar saklanır:\n• Telegram sohbet numaran\n• Tarlanın konumu ve yer adı (il, ilçe)\n• Ürün, dönem, don ekipmanı ve sulama bilgisi\n• Onay tarihin, sana giden uyarı ve sorular ile verdiğin cevaplar\n\nBunları sadece uyarı göndermek için kullanırız. "Uyarıları kapat" yazınca hepsi silinir.\n\nOnaylıyor musun?`,
+      return await yaz(chat, `Her akşam 18.00–20.00 arasında tarlanı (${tarlaBasligi({ ad: tarla.ad, profil, yer: tarla.yer })}) otomatik kontrol ederim. O gece don riski varsa buradan yazarım, yoksa yazmam.\n\nBunun için sunucuda şunlar saklanır:\n• Telegram sohbet numaran\n• Tarlanın konumu ve yer adı (il, ilçe)\n• Ürün, dönem, don ekipmanı ve sulama bilgisi\n• Onay tarihin, sana giden uyarı ve sorular ile verdiğin cevaplar\n\nUyarı giden gecenin sabahında "Dün gece don vurdu mu?" diye sorarım; cevap vermek zorunda değilsin. Bilgilerini sadece uyarı göndermek ve uyarıların ne kadar tuttuğunu ölçmek için kullanırız. "Uyarıları kapat" yazınca hepsi silinir.\n\nOnaylıyor musun?`,
         { keyboard: [[{ text: ONAY }], [{ text: VAZGEC }]], resize_keyboard: true, one_time_keyboard: true })
     }
     await rpc('don_abone_ac', { p_chat: chat, p_kod: tarla.kod, p_yer: tarla.yer ?? null })

@@ -18,11 +18,11 @@ import { yerAdi } from '../tarla-site/src/yerAdi.js'
 import { cevapYaz, tarlaOf } from './risk.mjs'
 import { rpc, gizliAnahtarVar } from '../sunucu/supabase.mjs'
 import { uyariKomutu, uyariIsle, uyariNotu } from '../sunucu/don-abonelik.mjs'
-import { donemCevabi, donemCevapla, donemNotu } from '../sunucu/don-sorulari.mjs'
+import { donemCevabi, donemDugmesi, donemCevapla, donemNotu } from '../sunucu/don-sorulari.mjs'
+import { sabahCevabi, elleCevap } from '../sunucu/sabah-gorevi.mjs'
+import { anahtarAyikla } from '../sunucu/telegram-gonder.mjs'
 import { yerBul, tarlaBasligi, metre } from '../sunucu/yer.mjs'
 
-// Elle yapıştırırken tırnak, boşluk ya da "TELEGRAM_BOT_TOKEN=" kaçabiliyor: sadece anahtarın kendisini al
-export const anahtarAyikla = (v) => String(v || '').match(/(\d{6,}:[\w-]{20,})/)?.[1] || ''
 const BOT = anahtarAyikla(process.env.TELEGRAM_BOT_TOKEN)
 const API = `https://api.telegram.org/bot${BOT}`
 const GROQ = process.env.GROQ_API_KEY
@@ -218,6 +218,10 @@ async function isle(m) {
   }
 
   if (metin === '/sohbetno') return yaz(chat, `Sohbet numaran: ${chat}`)
+  // Sabah sorusunun cevabı düğmeyle alınır. Elle yazılan "evet" hangi soruya, hangi tarlaya belli olmaz.
+  const sabahaCevap = async (m) => elleCevap(m) && !donemDugmesi(m) && (await rpc('don_sabah_bekleyen', { p_chat: chat }).catch(() => false))
+  const dugmeIste = () => yaz(chat, 'Cevabını kaydedebilmem için "Dün gece don vurdu mu?" mesajının altındaki düğmelerden birine bas.')
+  if (await sabahaCevap(metin)) return dugmeIste()
   const evet = donemCevabi(metin)
   if (evet !== null) {
     try {
@@ -250,6 +254,7 @@ async function isle(m) {
     if (!soru) return yaz(chat, 'Sesini anlayamadım. Bir daha söyler misin, ya da yazarak sorar mısın?')
     const sesliKomut = uyariKomutu(soru)
     if (sesliKomut === 'ac' || sesliKomut === 'kapat') return uyari(sesliKomut)
+    if (await sabahaCevap(soru)) return dugmeIste()
     return soruyaCevap(chat, tarla, soru)
   }
   if (metin && !metin.startsWith('/')) return soruyaCevap(chat, tarla, metin)
@@ -263,6 +268,7 @@ export default async function handler(req, res) {
   try {
     const g = typeof req.body === 'string' ? JSON.parse(req.body) : req.body
     if (g?.message) await isle(g.message)
+    else if (g?.callback_query) await sabahCevabi(g.callback_query, { db: rpc, tg })
   } catch (e) {
     console.error(`[telegram] ${e.message}`)
   }
