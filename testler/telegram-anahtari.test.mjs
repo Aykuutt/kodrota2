@@ -139,5 +139,7 @@ test("Open-Meteo'ya sadece konum gider: ad, telefon ve sohbet numarası gitmez; 
     assert.deepEqual([...new URL(u).searchParams.keys()].sort(), ['current', 'forecast_days', 'hourly', 'latitude', 'longitude', 'past_days', 'timezone'])
     assert.equal(secenek, undefined) // ek başlık ya da gövde de yok
   }
-  assert.match((await botaYaz(5, 'uyarıları aç'))[0].text, /tarlanın konumu Open-Meteo'ya gönderilir; adın, telefonun ve sohbet numaran gitmez/)
+  const onay = (await botaYaz(5, 'uyarıları aç'))[0].text
+  assert.match(onay, /tarlanın konumu Open-Meteo'ya gönderilir; adın, telefonun ve sohbet numaran gitmez/)
+  assert.match(onay, /Uyarı gelmemesi don olmayacağı anlamına gelmez, özellikle ovada\./)
 })
