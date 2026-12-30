@@ -52,7 +52,7 @@ const PAYLASILAN = [
   "Telegram'ı bağlarsan sohbet numaran (sana uyarı gönderebilmek için)",
 ]
 
-const OTOMATIK_UYARI = 'Tarlaların her akşam otomatik kontrol edilir. O gece don riski varsa ve Telegram\'ın bağlıysa sana kendiliğinden mesaj gider. Uyarı giden gecenin sabahında "Dün gece don vurdu mu?" diye, kayıtlı dönemin eskidiyse de dönemini sorarız. Giden mesajların kaydı ve verdiğin cevaplar sunucuda durur; uyarıların ne kadar tuttuğunu ölçmek için kullanılır, kurumun raporunda sadece toplam sayılar görünür. İstemezsen bota "uyarıları kapat" yazman yeter: bu kayıtlar silinir, kurum bağlantın sürer. Yer adını bulmak için tarlanın yaklaşık konumu OpenStreetMap\'e gönderilir. Hava tahmini için tarlanın konumu Open-Meteo\'ya gönderilir; adın, telefonun ve sohbet numaran gitmez.'
+const OTOMATIK_UYARI = 'Tarlaların her akşam otomatik kontrol edilir. O gece don riski varsa ve Telegram\'ın bağlıysa sana kendiliğinden mesaj gider. Uyarı gelmemesi don olmayacağı anlamına gelmez, özellikle ovada. Uyarı giden gecenin sabahında "Dün gece don vurdu mu?" diye, kayıtlı dönemin eskidiyse de dönemini sorarız. Giden mesajların kaydı ve verdiğin cevaplar sunucuda durur; uyarıların ne kadar tuttuğunu ölçmek için kullanılır, kurumun raporunda sadece toplam sayılar görünür. İstemezsen bota "uyarıları kapat" yazman yeter: bu kayıtlar silinir, kurum bağlantın sürer. Yer adını bulmak için tarlanın yaklaşık konumu OpenStreetMap\'e gönderilir. Hava tahmini için tarlanın konumu Open-Meteo\'ya gönderilir; adın, telefonun ve sohbet numaran gitmez.'
 
 function Hesabim({ hesap, setHesap }) {
   const [h, setH] = useState(hesap)
