@@ -1,7 +1,7 @@
 // "Dün gece don vurdu mu?" sorusu, düğme cevapları ve kurumun haftalık özeti (düzenek: ortak.mjs)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CICEK, CRON, o, kur, saat, ilerlet, gunSonra, sor, olarak, id, calistir, sabahCalistir, dugmeyeBas, botaYaz, ciftciEkle, aboneEkle, geceEn } from './ortak.mjs'
+import { CICEK, CRON, o, kur, saat, ilerlet, gunSonra, sor, olarak, id, sabitle, calistir, sabahCalistir, dugmeyeBas, botaYaz, ciftciEkle, aboneEkle, geceEn } from './ortak.mjs'
 import { kodla } from '../tarla-site/src/telegramKodu.js'
 import { donYuzdesi } from '../tarla-site/src/haftalikRapor.js'
 
@@ -167,7 +167,9 @@ test("09.00'dan önce ve anahtarsız çalışmaz", async () => {
 
 test('elle yazılan "evet" sabah sorusunu beklerken dönem sorusuna sayılmaz, düğme istenir', async () => {
   saat('2027-01-20T15:10:00Z')
-  await aboneEkle(1, kodla({ lat: 39.9, lon: 41.27 }, { ...CICEK, donemElle: true, donemTarih: '2027-01-01T12:00:00Z' }))
+  const tarla = kodla({ lat: 39.9, lon: 41.27 }, { ...CICEK, donemElle: true, donemTarih: '2027-01-01T12:00:00Z' })
+  await aboneEkle(1, tarla)
+  sabitle(1, `📍 Yer: Yakutiye, Erzurum\n📌 Tarla kodu: ${tarla}`)
   const [soru] = await geceyiGecir('2027-01-21T06:20:00Z') // akşam hem uyarı hem dönem sorusu gitti
   for (const x of ['evet', 'Evet vurdu', 'HAYIR', 'bilmiyorum']) assert.match((await botaYaz(1, x))[0].text, /altındaki düğmelerden/, x)
   assert.equal((await sor('select cevap from don_donem_sorulari'))[0].cevap, null)
