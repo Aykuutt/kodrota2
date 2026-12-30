@@ -92,6 +92,8 @@ test('don: önce bu gece, sonra don beklenen ilk gün; ilerideki daha büyük ri
   assert.deepEqual([k.karar, k.zaman], ['Hazırlan', 'bu gece 05:00'])
   assert.match(k.neden, /Daha büyük risk: Salı 05:00, hava -9 °C\.$/)
   assert.equal(kart(hava(geceEn(5, { '2027-04-12T04:00': -4, '2027-04-13T05:00': -9 }))).don.zaman, 'Pazartesi 04:00')
+  // Yarın akşam daha soğuk: ikisi de takvimde pazar, ama önce bu gecenin donu söylenir
+  assert.equal(kart(hava(geceEn(-4, { '2027-04-11T23:00': -6 }))).don.zaman, 'bu gece 05:00')
   // Bu gece sadece eşiğe yakın, salı don var: karar don olan geceninki
   assert.deepEqual(satir(kart(hava(geceEn(1, { '2027-04-13T05:00': -9 }))).don).slice(0, 2), ['Hazırlan', 'Salı 05:00'])
 })
