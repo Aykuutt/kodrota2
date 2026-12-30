@@ -38,6 +38,15 @@ test('eşiğe 1 °C\'den yakın gecede güven bir basamak düşer', () => {
   assert.equal(r.seviye, 'yuksek')
   assert.equal(r.guven.seviye, 'orta')
 })
+test('don tahmini kendine "güvenilir" demez, yanılabileceğini söyler (site ve Telegram aynı metni kullanır)', () => {
+  const guven = (hava) => donHesapla(havaNesnesi(hava), CICEK, null).guven
+  const yakin = 'Tahmin yakın saat için; yine de yanılabilir.'
+  assert.deepEqual([guven(geceEn(-4)).neden, guven(geceEn(6)).neden], [yakin, yakin]) // don beklenmese de
+  assert.equal(guven(geceEn(-1)).neden, `${yakin} Tahmin eşiğe çok yakın (fark 0,3 °C), küçük bir sapma sonucu değiştirir.`)
+  assert.equal(guven(geceEn(5, { '2027-04-13T05:00': -8 })).neden, 'En soğuk an yaklaşık 2 gün sonra; ileri günlerde tahmin değişebilir.')
+  assert.equal(guven(geceEn(-4)).kisa, 'Tahmin yanılabilir')
+  assert.equal(donHesapla(havaNesnesi(geceEn(-4)), { ...CICEK, urun: 'pancar', donem: 'bos' }, null).guven.kisa, 'Bitki yok')
+})
 test('eksik ya da kısa hava verisi hata verir', () => {
   const gece = geceTarihi()
   assert.throws(() => geceyeKes(havaNesnesi(geceEn(null)), gece), /eksik/)
@@ -59,8 +68,9 @@ test('riskli tarlaya mesaj gider, tekrar çalışınca gitmez', async () => {
   assert.deepEqual([r.govde.toplam, r.govde.gonderildi, r.govde.risk_yok, r.govde.bakilmadi], [2, 1, 1, 0])
   assert.equal(o.giden.length, 1)
   const m = o.giden[0].text
-  for (const x of ['-4 °C', '05:00', 'Neden?', 'Ne yapmalı?', 'Güven: Yüksek', 'uyarıları kapat', 'otomatik geldi']) assert.ok(m.includes(x), x)
+  for (const x of ['-4 °C', '05:00', 'Neden?', 'Ne yapmalı?', '\nTahmin yakın saat için; yine de yanılabilir.\n', 'uyarıları kapat', 'otomatik geldi']) assert.ok(m.includes(x), x)
   assert.ok(!m.includes('çukurdaysa') && !m.includes('TEST') && !m.includes('ikinci kez'))
+  assert.doesNotMatch(m, /Güven:|güvenilir/)
   const [k] = await sor("select * from don_uyarilari where durum = 'gonderildi'")
   assert.deepEqual([k.seviye, +k.hava_c, +k.bitki_c, k.deneme, k.en_soguk.slice(11)], ['kritik', -4, -6.5, 1, '05:00'])
   const r2 = await calistir()

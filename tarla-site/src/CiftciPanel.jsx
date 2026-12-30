@@ -458,9 +458,10 @@ function Seslendir({ metin }) {
   return <button className="ap-ses" onClick={tikla}>{konusuyor ? '■ Durdur' : '▶ Sesli dinle'}</button>
 }
 
-// Ajan ne kadar emin, ve neden
+// Ajan ne kadar emin, ve neden. Donda (guven.kisa) düzey ve çubuk yok, sadece cümle yazar.
 function Guven({ guven }) {
   if (!guven) return null
+  if (guven.kisa) return <div className="ap-guven"><p>{guven.neden}</p></div>
   return (
     <div className={`ap-guven ${guven.seviye}`}>
       <span className="ap-guven-cubuk"><i /><i /><i /></span>
@@ -615,7 +616,7 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onDon
           <button key={r.id} className={`ap-risk-kart ${r.seviye}`} onClick={() => onRisk(r.id)}>
             <span className="ap-risk-kart-ust"><i>{RISK_SIMGE[r.id]}</i>{r.ad}</span>
             <b>{r.seviyeAdi || SEVIYE_ADI[r.seviye]}</b>
-            <small>Güven: {GUVEN_ADI[r.guven?.seviye] || '–'}</small>
+            <small>{r.guven?.kisa || `Güven: ${GUVEN_ADI[r.guven?.seviye] || '–'}`}</small>
           </button>
         ))}
       </div>
