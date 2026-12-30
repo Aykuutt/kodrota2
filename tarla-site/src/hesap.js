@@ -3,6 +3,8 @@
 // içi sunucuya bağlanır, ekranlar aynı kalır.
 // Tarlalar bir liste olarak tutulur (birden fazla tarla desteği için hazır); şu an ekran tek tarla gösterir.
 
+import { adresCoz } from './yerAdi.js'
+
 const oku = (k, v) => {
   try {
     const x = JSON.parse(localStorage.getItem(k))
@@ -114,12 +116,7 @@ export async function adresBul(lat, lon) {
   const u = new URL('https://nominatim.openstreetmap.org/reverse')
   u.search = new URLSearchParams({ format: 'json', lat, lon, zoom: 14, 'accept-language': 'tr' })
   const j = await (await fetch(u)).json()
-  const a = j.address || {}
-  return {
-    il: a.province || a.state || '',
-    ilce: a.town || a.county || a.city_district || a.city || '',
-    mahalle: a.village || a.suburb || a.neighbourhood || a.quarter || a.hamlet || '',
-  }
+  return adresCoz(j.address)
 }
 
 // ---- Mühendis / kooperatif ----

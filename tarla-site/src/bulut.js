@@ -37,7 +37,8 @@ export function baglantiOku() {
 }
 
 // Telegram botunu kurum kaydına bağlamak için cihaza özel anahtar (12 karakter, a-z0-9).
-// Site "Telegram'a bağla" linkinin sonuna _k<anahtar> ekler; köprü bunu Supabase'e yazar (telegram_bagla).
+// Site "Telegram'a bağla" linkinin sonuna _k<anahtar> ekler; bot bunu Supabase'e yazar (telegram_bagla).
+// Sohbet numarasını site yazamaz: çiftçinin yazabildiği sütunlar supabase/sema.sql "Sütun izinleri" bölümündedir.
 function telegramToken() {
   let t = localStorage.getItem('telegramToken')
   if (!/^[a-z0-9]{12}$/.test(t || '')) {

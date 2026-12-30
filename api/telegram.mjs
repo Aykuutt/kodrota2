@@ -6,23 +6,25 @@
 //
 // Ortam değişkenleri (Vercel proje ayarları):
 //   TELEGRAM_BOT_TOKEN                       zorunlu
-//   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY kurum bağlantısı için (sitede zaten var)
+//   VITE_SUPABASE_URL, SUPABASE_SECRET_KEY   kurum bağlantısı ve "uyarıları aç / kapat" için
 //   GROQ_API_KEY                             varsa sesli soru yazıya çevrilir (Whisper large v3)
-//   SUPABASE_SECRET_KEY                      "uyarıları aç / kapat" için (sunucu/don-abonelik.mjs)
 //   AZURE_SPEECH_KEY, AZURE_SPEECH_REGION    varsa cevap sesli de gönderilir (Türkçe sinirsel ses)
 // Webhook'u kurmak/kaldırmak: node telegram-bot/webhook-ayarla.mjs [--sil]
 
 import { createHash } from 'node:crypto'
 import { havaGetir } from '../tarla-site/src/risk.js'
+import { KOD_BICIM, kodTarihle } from '../tarla-site/src/telegramKodu.js'
+import { yerAdi } from '../tarla-site/src/yerAdi.js'
 import { cevapYaz, tarlaOf } from './risk.mjs'
+import { rpc, gizliAnahtarVar } from '../sunucu/supabase.mjs'
 import { uyariKomutu, uyariIsle, uyariNotu } from '../sunucu/don-abonelik.mjs'
+import { donemCevabi, donemCevapla, donemNotu } from '../sunucu/don-sorulari.mjs'
+import { yerBul, tarlaBasligi, metre } from '../sunucu/yer.mjs'
 
 // Elle yapıştırırken tırnak, boşluk ya da "TELEGRAM_BOT_TOKEN=" kaçabiliyor: sadece anahtarın kendisini al
 export const anahtarAyikla = (v) => String(v || '').match(/(\d{6,}:[\w-]{20,})/)?.[1] || ''
 const BOT = anahtarAyikla(process.env.TELEGRAM_BOT_TOKEN)
 const API = `https://api.telegram.org/bot${BOT}`
-const SUPA_URL = (process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '')
-const SUPA_ANON = process.env.VITE_SUPABASE_ANON_KEY
 const GROQ = process.env.GROQ_API_KEY
 const AZ_KEY = process.env.AZURE_SPEECH_KEY
 const AZ_BOLGE = process.env.AZURE_SPEECH_REGION
@@ -32,9 +34,12 @@ const AZ_SES = process.env.AZURE_SPEECH_VOICE || 'tr-TR-EmelNeural'
 // telegram-bot/webhook-ayarla.mjs aynı hesabı yapar.
 export const gizliAnahtar = (token) => createHash('sha256').update(`verimo-webhook:${token}`).digest('hex').slice(0, 48)
 
-const KOD = /^\/start\s+(-?[0-9a-z]{1,8}_-?[0-9a-z]{1,8}_[a-z][0-9a][0-9][0-9])(?:_k([a-z0-9]{12}))?$/
-const SABIT_KOD = /Tarla kodu: (\S+)/
-const SABIT_KONUM = /Konum: (-?\d+\.\d+,-?\d+\.\d+)/
+const KOD = new RegExp(`^/start\\s+(${KOD_BICIM})(?:_k([a-z0-9]{12}))?$`)
+// Sabitlenen mesajın satırları
+const SABIT_KOD = /^📌 Tarla kodu: (\S+)$/m
+const SABIT_KONUM = /^📌 Konum: (-?\d+\.\d+,-?\d+\.\d+)$/m
+const SABIT_YER = /^📍 Yer: (.+)$/m
+const SABIT_AD = /^🌾 Tarla: (.+)$/m
 
 async function tg(yontem, govde) {
   const r = await fetch(`${API}/${yontem}`, {
@@ -54,30 +59,65 @@ async function kaydetVeSabitle(chat_id, text) {
   await tg('pinChatMessage', { chat_id, message_id: m.message_id, disable_notification: true }).catch((e) => console.error(`[telegram] sabitlenemedi: ${e.message}`))
 }
 
+// { kod | konum, ad, yer, mesajNo, metin } ya da null
 async function tarlaOku(chat_id) {
   const sabit = (await tg('getChat', { chat_id })).pinned_message
   if (!sabit?.from?.is_bot || !sabit.text) return null
-  const kod = SABIT_KOD.exec(sabit.text)?.[1]
-  if (kod) return { kod }
-  const konum = SABIT_KONUM.exec(sabit.text)?.[1]
-  return konum ? { konum } : null
+  const metin = sabit.text
+  const kod = SABIT_KOD.exec(metin)?.[1], konum = SABIT_KONUM.exec(metin)?.[1]
+  if (!kod && !konum) return null
+  // Eski kodda dönemin seçildiği gün yok: tarlanın bağlandığı gün (mesajın tarihi) seçilmiş sayılır
+  const tarla = { ...(kod ? { kod: kodTarihle(kod, sabit.date * 1000) } : { konum }), ad: SABIT_AD.exec(metin)?.[1], yer: SABIT_YER.exec(metin)?.[1], mesajNo: sabit.message_id, metin }
+  if (!tarla.yer) await yerEkle(chat_id, tarla)
+  return tarla
 }
 
+// Sabitlenen mesajdaki kodu ve yeri yeniler (mesaj sabit kalır)
+async function sabitiYenile(chat_id, tarla) {
+  const koy = (m, re, satir) => (re.test(m) ? m.replace(re, () => satir) : `${m}\n${satir}`)
+  let text = tarla.metin
+  if (tarla.yer) text = koy(text, SABIT_YER, `📍 Yer: ${tarla.yer}`)
+  if (tarla.kod) text = koy(text, SABIT_KOD, `📌 Tarla kodu: ${tarla.kod}`)
+  if (text === tarla.metin) return
+  tarla.metin = text
+  await tg('editMessageText', { chat_id, message_id: tarla.mesajNo, text }).catch((e) => console.error(`[telegram] sabit mesaj yenilenemedi: ${e.message}`))
+}
+
+// Yer adı eklenmeden önce bağlanmış tarla: adı bir kez bulup sabitlenen mesaja yaz, sonraki sorularda oradan oku
+async function yerEkle(chat_id, tarla) {
+  try {
+    const t = tarlaOf(tarla)
+    tarla.yer = await yerBul(t.lat, t.lon)
+    await sabitiYenile(chat_id, tarla)
+    if (tarla.kod && gizliAnahtarVar()) await rpc('don_abone_tasi', { p_chat: chat_id, p_kod: tarla.kod, p_yer: tarla.yer })
+  } catch (e) {
+    console.error(`[telegram] yer adı eklenemedi: ${e.message}`)
+  }
+}
+
+// Gizli anahtarla çağrılır: telegram_bagla tarayıcıya kapalıdır (supabase/sema.sql)
 async function kurumaBagla(token, chat) {
-  if (!SUPA_URL || !SUPA_ANON) {
-    console.log('[telegram] kurum bağlantısı atlandı: Supabase bilgisi yok')
+  try {
+    const baglandi = (await rpc('telegram_bagla', { p_token: token, p_chat: chat })) === true
+    console.log(`[telegram] kurum bağlantısı: ${baglandi ? 'bağlandı' : 'kayıt yok'}`)
+    return baglandi
+  } catch (e) {
+    console.error(`[telegram] kurum bağlantısı kurulamadı: ${e.message}`)
     return false
   }
-  const r = await fetch(`${SUPA_URL}/rest/v1/rpc/telegram_bagla`, {
-    method: 'POST',
-    // Eski anon anahtarı JWT'dir (eyJ...); yeni sb_publishable_ anahtarı Authorization ile gönderilmez
-    headers: { apikey: SUPA_ANON, ...(SUPA_ANON.startsWith('eyJ') && { Authorization: `Bearer ${SUPA_ANON}` }), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_token: token, p_chat: chat }),
-    signal: AbortSignal.timeout(10000),
-  }).catch((e) => ({ ok: false, status: e.message }))
-  const baglandi = r.ok && (await r.json()) === true
-  console.log(`[telegram] kurum bağlantısı: ${baglandi ? 'bağlandı' : `kayıt yok (${r.status})`}`)
-  return baglandi
+}
+
+// Bu tarla sohbete bağlı kurum kaydında varsa adı ve yeri: { ad, yer } ya da null
+async function kurumTarlasi(chat, t) {
+  if (!gizliAnahtarVar()) return null
+  try {
+    const l = await rpc('don_sohbet_tarlalari', { p_chat: chat })
+    const x = l.find((k) => Array.isArray(k.merkez) && metre(t, { lat: +k.merkez[0], lon: +k.merkez[1] }) < 150)
+    return x ? { ad: x.ad?.replace(/\s+/g, ' ').trim(), yer: yerAdi(x) } : null
+  } catch (e) {
+    console.error(`[telegram] tarla adı okunamadı: ${e.message}`)
+    return null
+  }
 }
 
 // Telegram sesi (ogg/opus) -> yazı. GROQ_API_KEY varsa Groq Whisper, yoksa Azure Speech (aynı Azure anahtarı).
@@ -131,7 +171,8 @@ async function soruyaCevap(chat_id, tarla, soru) {
   try {
     const t = tarlaOf(tarla)
     const hava = await havaGetir(t.lat, t.lon)
-    c = cevapYaz(hava, t.profil, soru)
+    c = cevapYaz(hava, t.profil, soru, tarla)
+    if (tarla.kod) c.yazi += donemNotu(tarla.kod)
     if (t.varsayilan) c.yazi += '\n\nNot: Ürünün bilinmediği için elma varsaydım. Ürününü seçmek için sitede tarlanı seçip "Telegram\'a bağla"ya bas.'
   } catch (e) {
     console.error(`[telegram] cevap: ${e.message}`)
@@ -158,17 +199,36 @@ async function isle(m) {
 
   const k = KOD.exec(metin)
   if (k) {
+    const kod = kodTarihle(k[1], Date.now())
+    let t
+    try { t = tarlaOf({ kod }) } catch { return yaz(chat, 'Bu tarla bağlantısını okuyamadım. Sitede tarlanı açıp "Telegram\'a bağla"ya yeniden bas.') }
     const kurumda = k[2] ? await kurumaBagla(k[2], chat) : false
-    const not = await uyariNotu({ chat, kod: k[1], kurumda })
-    return kaydetVeSabitle(chat, `Merhaba ${ad}! Tarlan kaydedildi 🌱\n\nBana sesli mesajla ya da yazarak soru sorabilirsin. Örneğin:\n• "Bu gece don var mı?"\n• "Tarlayı sulayayım mı?"\n• "Yarın ilaç atabilir miyim?"${not}\n\n📌 Tarla kodu: ${k[1]}`)
+    const kayit = await kurumTarlasi(chat, t)
+    const yer = kayit?.yer || (await yerBul(t.lat, t.lon))
+    const not = await uyariNotu({ chat, kod, yer, kurumda })
+    const kurumNotu = k[2] && !kurumda ? '\n\n⚠️ Kurumunla Telegram bağlantın kurulamadı. Biraz sonra sitedeki "Telegram\'a bağla"ya yeniden bas.' : ''
+    return kaydetVeSabitle(chat, `Merhaba ${ad}! Tarlan kaydedildi 🌱\n${tarlaBasligi({ ad: kayit?.ad, profil: t.profil, yer })}\n\nBana sesli mesajla ya da yazarak soru sorabilirsin. Örneğin:\n• "Bu gece don var mı?"\n• "Tarlayı sulayayım mı?"\n• "Yarın ilaç atabilir miyim?"${not}${kurumNotu}\n\nYer adı: © OpenStreetMap\n${kayit?.ad ? `🌾 Tarla: ${kayit.ad}\n` : ''}📍 Yer: ${yer}\n📌 Tarla kodu: ${kod}`)
   }
   if (m.location) {
-    const konum = `${m.location.latitude.toFixed(5)},${m.location.longitude.toFixed(5)}`
+    const { latitude, longitude } = m.location
+    const konum = `${latitude.toFixed(5)},${longitude.toFixed(5)}`
+    const yer = await yerBul(latitude, longitude)
     const not = await uyariNotu({ chat, kod: null })
-    return kaydetVeSabitle(chat, `Konumun kaydedildi 📍\nŞimdilik ürününü elma varsayıyorum. Ürününü seçmek için sitede tarlanı seçip "Telegram'a bağla"ya bas.\n\nŞimdi sor: "Bu gece don var mı?"${not}\n\n📌 Konum: ${konum}`)
+    return kaydetVeSabitle(chat, `Konumun kaydedildi: ${yer} 📍\nŞimdilik ürününü elma varsayıyorum. Ürününü seçmek için sitede tarlanı seçip "Telegram'a bağla"ya bas.\n\nŞimdi sor: "Bu gece don var mı?"${not}\n\nYer adı: © OpenStreetMap\n📍 Yer: ${yer}\n📌 Konum: ${konum}`)
   }
 
   if (metin === '/sohbetno') return yaz(chat, `Sohbet numaran: ${chat}`)
+  const evet = donemCevabi(metin)
+  if (evet !== null) {
+    try {
+      const sabit = await tarlaOku(chat).catch(() => null)
+      const koduYaz = (kod) => sabitiYenile(chat, Object.assign(sabit, { kod }))
+      return await donemCevapla({ chat, evet, db: rpc, sabit, koduYaz, yaz })
+    } catch (e) {
+      console.error(`[telegram] dönem cevabı: ${e.message}`)
+      return yaz(chat, 'Cevabını şu an kaydedemedim. Biraz sonra düğmeye tekrar basar mısın?')
+    }
+  }
   const uyari = (komut) => uyariIsle(komut, { chat, ozel: m.chat.type === 'private', tarlaOku: () => tarlaOku(chat), yaz })
   const komut = uyariKomutu(metin)
   if (komut) return uyari(komut)

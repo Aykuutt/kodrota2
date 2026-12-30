@@ -24,8 +24,8 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 
 ## Telegram toplu uyarısı nasıl ulaşır?
 1. Çiftçi kuruma bağlıyken uygulamadaki "Telegram'a bağla" linki sonuna cihaza özel bir anahtar ekler (`_k...`).
-2. Çiftçi botu bu linkle açınca `telegram-bot/telegram-kopru.mjs` sohbet numarasını Supabase'deki çiftçi kaydına yazar (`telegram_bagla`). Köprü Supabase bilgisini `tarla-site/.env` dosyasından okur. Köprünün bu anda çalışıyor olması gerekir.
-3. Kurum uyarı gönderince Vercel fonksiyonu mesajı doğrudan Telegram'a iletir; köprünün çalışması gerekmez.
+2. Çiftçi botu bu linkle açınca bot (`api/telegram.mjs`) sohbet numarasını Supabase'deki çiftçi kaydına yazar (`telegram_bagla`). Bu fonksiyon tarayıcıya kapalıdır, sadece Vercel'deki `SUPABASE_SECRET_KEY` ile çalışır. Çiftçi sohbet numarasını siteden yazamaz (sema.sql, "Sütun izinleri").
+3. Kurum uyarı gönderince Vercel fonksiyonu mesajı doğrudan Telegram'a iletir.
 
 ## Otomatik don uyarısı
 Her akşam 18.00–18.59 arasında `api/don-uyarisi.mjs` kayıtlı tarlalara bakar; o gece (sabah 10.00'a kadar) seviye "yüksek" ya da "çok yüksek" ise çiftçiye Telegram'dan yazar. 19.00–19.59 arasındaki ikinci çalışma sadece bakılmamış ya da hata vermiş tarlaları dener.
@@ -34,6 +34,14 @@ Her akşam 18.00–18.59 arasında `api/don-uyarisi.mjs` kayıtlı tarlalara bak
 - **Kayıtlar:** `don_gorevleri` her çalışmanın özeti, `don_uyarilari` tarla başına sonuç. O akşam `don_gorevleri`'nde satır yoksa görev çalışmamıştır.
 - **RLS:** Mevcut kurallar değişmedi. Görev `sb_secret_...` anahtarıyla çalışır; `don_*` tabloları ve fonksiyonları tarayıcıya kapalıdır.
 - **Çift mesaj:** Tarla + gece için tek kayıt açılır. Gittiği kesin olan mesaj tekrarlanmaz. Yanıt alınamadıysa bir kez daha denenir ve mesajda "ikinci kez gelmiş olabilir" yazar.
+
+**Dönem eskimesin:** Kayıtlı dönem mevsimle değişir (kural: `urunler.js` `donemCoz`).
+- Listedeki ürünlerde elle seçilen dönem 14 gün korunur, sonra takvime dönülür. Takvimdeki dönem soğuğa daha dayanıklıysa önce bir kez sorulur ("Ağaçların hâlâ çiçekte mi?"); cevap gelene kadar, en çok 21 gün, hassas dönem korunur. Elle seçilen kış uykusu, takvim uykuyu bitirince kullanılmaz.
+- Çiftçinin kendi ekranında soru cevaplanana kadar durur, dönem kendiliğinden değişmez. Kurum paneli sorunun cevabını göremez; seçimden 14 + 21 gün sonra takvimi gösterir.
+- Elle yazılan üründe (ör. ceviz) eskiyen dönemin eşiği kullanılmaz: sonuç "degerlendirilemedi" olur ve çiftçiye güncellemesi için bir mesaj gider.
+- Sorular ve cevaplar `don_donem_sorulari` tablosundadır; "uyarıları kapat" onları da siler.
+
+**Yer adı:** Tarla bota bağlanırken bir kez OpenStreetMap'e (Nominatim) sorulur ve sabitlenen mesaja yazılır; bulunamazsa koordinat yazılır. Kurumdaki tarlada il ve ilçe çiftçinin kaydından gelir. Akşam görevi yer servisine hiç sormaz.
 
 Ayarlar (Vercel › Settings › Environment Variables, Production; değiştirince yeniden deploy et):
 - `SUPABASE_SECRET_KEY`: Supabase › Settings › API Keys › yeni secret key.
@@ -45,7 +53,7 @@ Ayarlar (Vercel › Settings › Environment Variables, Production; değiştirin
 
 ## Kurulum (bir kez, ekipten biri yapar)
 1. supabase.com'da ücretsiz hesap aç, **New project** de. Bölge olarak Frankfurt (eu-central-1) seç.
-2. **SQL Editor** › `supabase/sema.sql` dosyasının tamamını yapıştır › **Run**. Dosya her güncellendiğinde tamamını yeniden çalıştır; veri silinmez, eksikler eklenir.
+2. **SQL Editor** › `supabase/sema.sql` dosyasının tamamını yapıştır › **Run**. Dosya her güncellendiğinde tamamını yeniden çalıştır; veri silinmez, eksikler eklenir. Kod da değiştiyse **önce Vercel deploy'u bitsin, sonra SQL'i çalıştır**: bot yeni SQL'den önce güncel olmazsa Telegram bağlantısı kuramaz.
 3. **Authentication › Sign In / Providers**:
    - **Allow anonymous sign-ins**: aç (çiftçiler için).
    - **Email**: açık kalsın. Demo için **Confirm email** kapatılabilir. Açıksa kurum e-postasındaki bağlantıya tıklamalı.

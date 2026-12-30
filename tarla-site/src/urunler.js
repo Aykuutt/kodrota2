@@ -78,6 +78,7 @@ export const URUNLER = {
 // ---------- Çiftçinin elle yazdığı ürün ----------
 // Listede olmayan ürün için don eşiği ve hastalık bilgimiz yok: uydurmuyoruz.
 // Profil: { urun: 'diger', urunAdi, urunTur: 'agac' | 'tarla', esik: çiftçinin girdiği kritik sıcaklık ya da null }
+// Bütün profillerde: donemElle (çiftçi takvimden farklı bir dönem seçti), donemTarih (dönem için son kararını verdiği an, ISO)
 export const URUN_TURU = { tarla: 'Tarla / sebze', agac: 'Ağaç' }
 const DIGER_DONEM = {
   agac: { uyku: 'Kış uykusu', cicek: 'Çiçeklenme', meyve: 'Meyve gelişimi' },
@@ -124,14 +125,98 @@ export function onerilenDonem(urunId, tarih = new Date()) {
   return URUNLER[urunId].takvim[tarih.getMonth() + 1]
 }
 
-// Kayıtlı profil eski olabilir: dönemi çiftçi elle seçmediyse bugünün tarihine göre güncelle
-// (kurum paneli ve otomatik don uyarısı kullanır)
-export function gecerliProfil(p) {
-  if (!p) return null
-  if (p.urun === 'diger') return p.urunAdi && p.urunTur ? p : null
-  if (!URUNLER[p.urun]) return null
-  return { ...p, donem: p.donemElle && URUNLER[p.urun].donemler[p.donem] ? p.donem : onerilenDonem(p.urun) }
+// ---------- Kayıtlı dönem hâlâ geçerli mi? ----------
+// Dönem mevsimle değişir: kışın kaydedilen "uyku, -15 °C" nisanda kullanılırsa don uyarısı kaçar.
+// Süreler (gün) temkinli seçimlerdir, kaynaklı değer değildir; ziraat mühendisine sorulacak.
+export const DONEM_SURE = {
+  elle: 14, // elle seçilen dönem bu kadar gün olduğu gibi korunur
+  cevap: 21, // "hâlâ çiçekte mi?" sorusuna cevap gelmezse hassas dönem en çok bu kadar daha korunur
+  kisa: 30, // elle yazılan üründe kısa dönemler: çiçeklenme, fide, hasat, büyüme mevsiminde boş tarla
 }
+const GUN = 864e5
+export const gunNo = (ms) => Math.floor((ms + 3 * 36e5) / GUN) // Türkiye takvim günü (UTC+3)
+const gunOrtasi = (no) => new Date(no * GUN + 9 * 36e5) // o günün 12.00'si (Türkiye)
+const KIS_UYKUSU = new Set(['uyku', 'kis'])
+
+// Eşiği daha düşük olan dönem soğuğa daha dayanıklıdır; boş tarlada zarar görecek bitki yoktur
+const dahaDayanikli = (urun, a, b) => {
+  const t = (d) => URUNLER[urun].donemler[d].t10 ?? -Infinity
+  return t(a) < t(b)
+}
+
+// Listedeki üründe elle seçilen dönem: 'gecerli' | 'sor' (takvim daha dayanıklı bir dönem diyor) | 'takvim'
+// soruldu: çiftçiye sorulduğu an, cevap süresi oradan işler; null: süre işlemez (henüz sorulmadı ya da soru ekranda duruyor);
+//          undefined: sorulup sorulmadığı bilinmiyor (kurum paneli, botun anlık cevabı), süre seçim tarihinden sayılır
+function secimDurumu({ urun, donem: secilen, donemTarih }, bugun, soruldu) {
+  const takvimi = (no) => onerilenDonem(urun, gunOrtasi(no))
+  const takvim = takvimi(bugun)
+  if (KIS_UYKUSU.has(secilen) && !KIS_UYKUSU.has(takvim)) return 'takvim'
+  const soruDoldu = soruldu && bugun - gunNo(Date.parse(soruldu)) > DONEM_SURE.cevap
+  const secim = Date.parse(donemTarih)
+  if (!Number.isFinite(secim)) {
+    // Tarihi olmayan eski kayıt: iki dönemden dona daha hassas olanı kullan
+    if (secilen === takvim) return 'gecerli'
+    return dahaDayanikli(urun, takvim, secilen) && !soruDoldu ? 'sor' : 'takvim'
+  }
+  const bas = gunNo(secim)
+  if (bugun - bas <= DONEM_SURE.elle) return 'gecerli'
+  if (bugun - bas > 400) return 'takvim'
+  // Seçimden bugüne gün gün: takvim aynı ya da daha hassas bir döneme geçtiyse seçimin işi bitmiştir
+  let soruGunu = null
+  for (let g = bas + DONEM_SURE.elle + 1; g <= bugun; g++) {
+    const t = takvimi(g)
+    if (t === secilen) { soruGunu = null; continue }
+    if (!dahaDayanikli(urun, t, secilen)) return 'takvim'
+    soruGunu ??= g
+    if (soruldu === undefined && g - soruGunu > DONEM_SURE.cevap) return 'takvim'
+  }
+  if (soruGunu === null) return 'gecerli'
+  return soruDoldu ? 'takvim' : 'sor'
+}
+
+// Elle yazılan ürünün takvimi yok; iki mevsim var: kış (Kasım–Şubat) ve büyüme (Mart–Ekim)
+const mevsimi = (no) => {
+  const d = gunOrtasi(no), ay = d.getUTCMonth() + 1, yil = d.getUTCFullYear()
+  return ay >= 11 ? `${yil + 1}-kis` : ay <= 2 ? `${yil}-kis` : `${yil}-buyume`
+}
+function digerEskidi({ donem, donemTarih, donemEski }, bugun) {
+  if (donemEski) return true
+  const mevsim = mevsimi(bugun), kis = mevsim.endsWith('kis')
+  const secim = Date.parse(donemTarih)
+  if (!Number.isFinite(secim)) return !(kis && (donem === 'uyku' || donem === 'bos'))
+  const yas = bugun - gunNo(secim)
+  if (yas <= DONEM_SURE.elle) return false
+  if (donem === 'uyku') return !kis
+  if (['cicek', 'fide', 'hasat'].includes(donem)) return yas > DONEM_SURE.kisa
+  const ayniMevsim = mevsimi(gunNo(secim)) === mevsim
+  return donem === 'bos' ? !ayniMevsim || (!kis && yas > DONEM_SURE.kisa) : !ayniMevsim
+}
+
+// Kayıtlı profilden bugün kullanılacak profil. Dönüş:
+//   profil: null ise ürün bilgisi yok
+//   sor + takvim: elle seçilen hassas dönem korunuyor, ama takvim daha dayanıklı bir dönem diyor; çiftçiye sorulmalı
+//   eski: elle yazılan üründe dönem eskidi. Eski eşik yeni döneme uygulanmaz (esik: null, donemEski: true)
+export function donemCoz(p, tarih = new Date(), soruldu) {
+  const bugun = gunNo(+tarih)
+  if (p?.urun === 'diger') {
+    if (!p.urunAdi || !DIGER_DONEM[p.urunTur]?.[p.donem]) return { profil: null }
+    if (!digerEskidi(p, bugun)) return { profil: p }
+    return { profil: { ...p, donem: digerDonem(p.urunTur, gunOrtasi(bugun)), esik: null, donemEski: true }, eski: true }
+  }
+  if (!p || !URUNLER[p.urun]) return { profil: null }
+  const takvim = onerilenDonem(p.urun, gunOrtasi(bugun))
+  const durum = p.donemElle && URUNLER[p.urun].donemler[p.donem] ? secimDurumu(p, bugun, soruldu) : 'takvim'
+  if (durum === 'takvim') return { profil: { ...p, donem: takvim, donemElle: false } }
+  return { profil: p, sor: durum === 'sor', takvim }
+}
+export const gecerliProfil = (p, tarih) => donemCoz(p, tarih).profil
+// Çiftçinin kendi ekranı: soru cevaplanana kadar ekranda durur, hassas dönem süre dolunca sessizce değişmez
+export const ekranDurumu = (p) => donemCoz(p, new Date(), null)
+
+// Aynı kayıt için aynı soru / hatırlatma bir kez gitsin diye (sunucu/don-sorulari.mjs)
+const secimGunu = (p) => (Number.isFinite(Date.parse(p.donemTarih)) ? gunOrtasi(gunNo(Date.parse(p.donemTarih))).toISOString().slice(0, 10) : 'tarihsiz')
+export const soruAnahtari = (p) => `${p.donem}:${secimGunu(p)}`
+export const guncelleAnahtari = (p, tarih = new Date()) => `${secimGunu(p)}:${mevsimi(gunNo(+tarih))}`
 
 export function varsayilanProfil() {
   return { urun: 'elma', donem: onerilenDonem('elma'), sulama: 'damla', sonSulama: '', ekipman: 'yok', donemElle: false }
@@ -140,13 +225,7 @@ export function varsayilanProfil() {
 const ANAHTAR = 'tarlaProfili'
 export function profilOku() {
   try {
-    const p = JSON.parse(localStorage.getItem(ANAHTAR))
-    if (p?.urun === 'diger') return p.urunAdi && DIGER_DONEM[p.urunTur]?.[p.donem] ? p : null
-    if (p && URUNLER[p.urun] && URUNLER[p.urun].donemler[p.donem]) {
-      // Dönemi çiftçi elle seçmediyse bugünün tarihine göre güncelle
-      if (!p.donemElle) p.donem = onerilenDonem(p.urun)
-      return p
-    }
+    return ekranDurumu(JSON.parse(localStorage.getItem(ANAHTAR))).profil
   } catch {}
   return null
 }

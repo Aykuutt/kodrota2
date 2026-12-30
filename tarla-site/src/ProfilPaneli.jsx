@@ -52,7 +52,7 @@ const PAYLASILAN = [
   "Telegram'ı bağlarsan sohbet numaran (sana uyarı gönderebilmek için)",
 ]
 
-const OTOMATIK_UYARI = 'Tarlaların her akşam otomatik kontrol edilir. O gece don riski varsa ve Telegram\'ın bağlıysa sana kendiliğinden mesaj gider. İstemezsen bota "uyarıları kapat" yazman yeter; kurum bağlantın sürer.'
+const OTOMATIK_UYARI = 'Tarlaların her akşam otomatik kontrol edilir. O gece don riski varsa ve Telegram\'ın bağlıysa sana kendiliğinden mesaj gider. Kayıtlı dönemin eskidiyse Telegram\'dan sorarız. Giden mesajların kaydı ve verdiğin cevaplar sunucuda durur. İstemezsen bota "uyarıları kapat" yazman yeter: bu kayıtlar silinir, kurum bağlantın sürer.'
 
 function Hesabim({ hesap, setHesap }) {
   const [h, setH] = useState(hesap)
@@ -93,7 +93,7 @@ function Hesabim({ hesap, setHesap }) {
       <button className="pp-tehlike" disabled={siliniyor} onClick={sil}>{siliniyor ? 'Siliniyor…' : kurum ? 'Bütün kayıtlarımı sil' : 'Bu cihazdaki kayıtlarımı sil'}</button>
       <p className="pp-not">{kurum
         ? `Bilgilerin bu cihazda durur; bir kopyası da bağlı olduğun ${kurum.ad} görsün diye sunucuda tutulur. Silince ikisi de silinir.`
-        : 'Bilgilerin bu cihazda saklanır. Telegram\'a bağlanırsan tarlanın konumu ve ürün bilgisi bota; bir kuruma bağlanırsan kayıtların sadece o kuruma gider.'} Botta otomatik don uyarısını açtıysan sohbet numaran, tarlanın konumu ve ürün bilgisi ayrıca sunucuda durur; bu düğme onu silmez, silmek için bota "uyarıları kapat" yaz.</p>
+        : 'Bilgilerin bu cihazda saklanır. Telegram\'a bağlanırsan tarlanın konumu ve ürün bilgisi bota; bir kuruma bağlanırsan kayıtların sadece o kuruma gider.'} Botta otomatik don uyarısını açtıysan sohbet numaran, tarlanın konumu, yer adı ve ürün bilgisi ayrıca sunucuda durur; bu düğme onu silmez, silmek için bota "uyarıları kapat" yaz.</p>
     </>
   )
 }
@@ -364,7 +364,7 @@ function Yardim() {
     ['Verimo nasıl çalışır?', 'Tarlanın konumu için canlı hava tahminini (Open-Meteo), uydudan bitki sağlığını (Copernicus Sentinel-2) ve arazi yüksekliğini birleştirir. Ürününe ve dönemine göre don, hastalık, yağmur ve sulama risklerini hesaplar.'],
     ['Don riskini nasıl hesaplıyorsunuz?', 'MGM Zirai Don Uyarı Sistemi’ndeki yöntemle: tahmin edilen en düşük sıcaklığı, ürününün o dönemdeki kritik sıcaklığıyla karşılaştırırız. Açık ve rüzgârsız gecelerde ve çukur arazide bitki seviyesini daha soğuk hesaplarız. Riskler sekmesinde her adımı görebilirsin.'],
     ['“Ne kadar eminim” ne demek?', 'Tahminin ne kadar ileride olduğuna ve eşiğe ne kadar yakın olduğuna bakarız. Yarın için tahmin, 4 gün sonrası için tahminden daha güvenilirdir.'],
-    ['Bilgilerim nerede saklanıyor?', 'Bu cihazda saklanır. Telegram’a bağlanırsan tarlanın konumu ve ürün bilgisi bota gider. Bir kuruma bağlanırsan o kurumun görebilmesi için bir kopyası sunucuda tutulur; neleri gördüğü Kurumum ve mühendisim sayfasında yazar. Botta otomatik don uyarısını açarsan sohbet numaran, tarlanın konumu, ürün bilgisi ve giden uyarıların kaydı sunucuda tutulur; bota “uyarıları kapat” yazınca silinir. Geri kalanını Hesabım bölümünden silebilirsin.'],
+    ['Bilgilerim nerede saklanıyor?', 'Bu cihazda saklanır. Telegram’a bağlanırsan tarlanın konumu ve ürün bilgisi bota gider; il ve ilçe adını bulmak için yaklaşık konum bir kez OpenStreetMap’e sorulur. Bir kuruma bağlanırsan o kurumun görebilmesi için bir kopyası sunucuda tutulur; neleri gördüğü Kurumum ve mühendisim sayfasında yazar. Botta otomatik don uyarısını açarsan sohbet numaran, tarlanın konumu ve yer adı, ürün bilgisi, giden uyarı ve sorular ile verdiğin cevaplar sunucuda tutulur; bota “uyarıları kapat” yazınca silinir. Geri kalanını Hesabım bölümünden silebilirsin.'],
     ['Uyarı yanlış çıkarsa?', 'Uyarının altındaki 👎 düğmesine bas. Bu cevaplar uyarıların isabetini ölçmemizi ve iyileştirmemizi sağlar.'],
   ]
   return (

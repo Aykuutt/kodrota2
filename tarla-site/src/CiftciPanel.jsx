@@ -4,7 +4,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import UyduView from './UyduView.jsx'
 import { havaGetir, havaGetirTarih, riskleriHesapla, donHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI, GUVEN_ADI } from './risk.js'
-import { URUNLER, URUN_TURU, SULAMA, EKIPMAN, urunBilgisi, turTahmin, digerDonem, listedekiUrun, onerilenDonem, varsayilanProfil, profilOku, profilYaz } from './urunler.js'
+import { URUNLER, URUN_TURU, SULAMA, EKIPMAN, urunBilgisi, turTahmin, digerDonem, listedekiUrun, onerilenDonem, varsayilanProfil, profilOku, profilYaz, ekranDurumu, DONEM_SURE } from './urunler.js'
 import { iller, ilceler, mahalleler, yerBul } from './yerler.js'
 import { karoListesi, karoCizgileri, tarlaBul, TARLA_KAYNAK } from './tarlalar.js'
 import { tarlaAnalizi } from './tarlaAnalizi.js'
@@ -23,7 +23,7 @@ const TELEGRAM_BOT = import.meta.env.VITE_TELEGRAM_BOT || 'TarlaAjaniBot'
 // ---------- Telegram'a bağla ----------
 function TelegramBagla({ merkez, profil }) {
   const [qr, setQr] = useState(null)
-  // Kuruma bağlı çiftçide sona _k<anahtar> eklenir: köprü bunu görüp kurumun toplu uyarıları için Telegram'ı kayda bağlar
+  // Kuruma bağlı çiftçide sona _k<anahtar> eklenir: bot bunu görüp kurumun uyarıları için Telegram'ı kayda bağlar
   const link = `https://t.me/${TELEGRAM_BOT}?start=${kodla({ lat: merkez[1], lon: merkez[0] }, profil)}${telegramEki()}`
   useEffect(() => {
     QRCode.toDataURL(link, { margin: 1, width: 280 }).then(setQr).catch(() => setQr(null))
@@ -212,11 +212,16 @@ function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
   // Türü çiftçi seçmediyse yazdığı addan tahmin et
   const [turElle, setTurElle] = useState(diger && p.urunTur !== turTahmin(p.urunAdi))
   const turSec = (q, urunTur) => (urunTur === q.urunTur ? q : { ...q, urunTur, donem: digerDonem(urunTur), esik: null })
+  // Dönem kararının tarihi de saklanır: mevsim değişince eski dönemle hesap yapılmasın (urunler.js donemCoz)
+  const simdi = () => new Date().toISOString()
+  const takvimle = (urunId) => ({ ...p, urun: urunId, donem: onerilenDonem(urunId), donemElle: false, donemTarih: simdi(), donemEski: undefined })
+  const gecerli = ekranDurumu(p).profil
   const kaydet = () => {
-    if (!diger) return onKaydet(p)
+    if (!diger) return onKaydet(gecerli)
     const bilinen = listedekiUrun(p.urunAdi)
-    if (bilinen) return onKaydet({ ...p, urun: bilinen, donem: onerilenDonem(bilinen), donemElle: false })
-    onKaydet({ ...p, urunAdi: p.urunAdi.trim(), donemElle: true })
+    if (bilinen) return onKaydet(takvimle(bilinen))
+    // Elle yazılan üründe takvim yok: formu kaydetmek, görünen dönemi ve eşiği bugün için onaylamaktır
+    onKaydet({ ...p, urunAdi: p.urunAdi.trim(), donemElle: true, donemTarih: simdi(), donemEski: undefined })
   }
   const donemler = Object.fromEntries(Object.entries(urun.donemler).map(([id, d]) => [id, d.ad]))
   const d = urun.donemler[p.donem]
@@ -234,7 +239,7 @@ function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
           deger={p.urun}
           onSec={(id) => {
             if (id === p.urun) return
-            if (id !== 'diger') return setP({ ...p, urun: id, donem: onerilenDonem(id), donemElle: false })
+            if (id !== 'diger') return setP(takvimle(id))
             const urunTur = p.urunTur || 'tarla'
             setP({ ...p, urun: id, urunAdi: p.urunAdi || '', urunTur, donem: digerDonem(urunTur), esik: null })
           }}
@@ -256,7 +261,7 @@ function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
         )}
 
         <h3>Şu an hangi dönemde?</h3>
-        <Secenekler secenekler={donemler} deger={p.donem} oneri={oneri} onSec={(id) => setP({ ...p, donem: id, donemElle: id !== oneri, ...(diger && id !== p.donem && { esik: null }) })} />
+        <Secenekler secenekler={donemler} deger={p.donem} oneri={oneri} onSec={(id) => setP({ ...p, donem: id, donemElle: id !== oneri, donemTarih: simdi(), ...(diger && id !== p.donem && { esik: null }) })} />
         {diger && p.donem !== 'bos' && (
           <label className="ap-alan">
             <span>Bu dönemde kaç derecede dondan zarar görür? <i>(biliyorsan)</i></span>
@@ -274,6 +279,9 @@ function ProfilSayfasi({ profil, onKaydet, onKapat, ilk }) {
           {d.t10 != null
             ? <>Bu dönemde <b>{d.t10.toLocaleString('tr-TR')} °C</b> ve altında zarar başlar{d.t90 != null && <>, <b>{d.t90.toLocaleString('tr-TR')} °C</b> ve altında ağır zarar</>}. Önerilen dönem bugünün tarihine göre; tarlanda farklıysa değiştir.</>
             : 'Bu dönemde tarlada dondan etkilenecek bitki yok.'}
+          {p.donemElle && (gecerli.donemElle
+            ? ` Kendin seçtiğin dönem ${DONEM_SURE.elle} gün geçerlidir, sonra takvime göre yeniden bakarız.`
+            : ` Takvime göre bu tarihte kış uykusu yok; don hesabında ${urun.donemler[oneri].ad.toLocaleLowerCase('tr-TR')} dönemini kullanırız.`)}
         </p>}
 
         <h3>Nasıl suluyorsun?</h3>
@@ -476,7 +484,31 @@ function RiskAciklama({ risk, oyla = true }) {
   )
 }
 
-function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onRisk, onGecmis, sureler, merkez }) {
+// Kayıtlı dönem mevsimin gerisinde kaldıysa sessizce hesap yapma, çiftçiye sor
+function DonemUyarisi({ profil, onProfil, onDonem }) {
+  const { sor, takvim } = ekranDurumu(profil)
+  const u = urunBilgisi(profil)
+  if (profil.donemEski) {
+    return (
+      <div className="ap-notkart ap-donem">
+        <b>Dönem bilgin eskidi</b>
+        <p>{u.ad} için eski don eşiğini kullanmıyoruz; şu an don riskini hesaplayamıyoruz ve uyarı gönderemiyoruz. Dönemi ve biliyorsan kaç derecede zarar gördüğünü güncelle.</p>
+        <button className="ap-dugme" onClick={onProfil}>Dönemi güncelle</button>
+      </div>
+    )
+  }
+  if (!sor) return null
+  return (
+    <div className="ap-notkart ap-donem">
+      <b>Hâlâ “{u.donemler[profil.donem].ad}” döneminde mi?</b>
+      <p>Bu dönemi sen seçmiştin. Takvime göre bu tarihte “{u.donemler[takvim].ad}” olmalı; o dönem soğuğa daha dayanıklı. Sen söyleyene kadar daha hassas olanı kullanıyoruz.</p>
+      <button className="ap-dugme" onClick={() => onDonem({ ...profil, donemTarih: new Date().toISOString() })}>Evet, hâlâ öyle</button>
+      <button className="ap-metin" onClick={() => onDonem({ ...profil, donem: takvim, donemElle: false, donemTarih: new Date().toISOString() })}>Hayır, takvime dön</button>
+    </div>
+  )
+}
+
+function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onDonem, onRisk, onGecmis, sureler, merkez }) {
   const [neden, setNeden] = useState(false)
   if (havaHata) return <p className="ap-hata">{havaHata}</p>
   if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
@@ -497,11 +529,12 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onRis
     <div className="ap-ozet">
       <button className="ap-profil" onClick={onProfil}>
         <span>
-          {urun.ad} · {d.ad}
+          {urun.ad} · {profil.donemEski ? 'dönem güncel değil' : d.ad}
           {d.t10 != null && <i className="ap-profil-esik">Don eşiği {sayi(d.t10)} °C</i>}
         </span>
         <b>Düzenle ›</b>
       </button>
+      <DonemUyarisi profil={profil} onProfil={onProfil} onDonem={onDonem} />
 
       <div className={`ap-ajan ${oncelikli.seviye}`}>
         <div className="ap-ajan-ust">
@@ -853,7 +886,8 @@ export default function CiftciPanel() {
     if (!t) return
     setTarlaS(t)
     setEkleModu(false)
-    if (t.profil) { setProfil(t.profil); profilYaz(t.profil) }
+    const p = ekranDurumu(t.profil).profil // başka tarlaya bakarken bu tarlanın dönemi eskimiş olabilir
+    if (p) { setProfil(p); profilYaz(p) }
     if (t.ornek) { ornekGoster(); return }
     const s = { tur: 'cizim', noktalar: t.noktalar }
     setSecim(s)
@@ -875,7 +909,8 @@ export default function CiftciPanel() {
       setSahne(null); setHava(null); setAnaliz(null); setSecim(null)
       const yeni = kalan.length ? aktifTarla() : null
       setTarlaS(yeni)
-      if (yeni?.profil) { setProfil(yeni.profil); profilYaz(yeni.profil) } // silinen tarlanın ürünü kalana geçmesin
+      const p = ekranDurumu(yeni?.profil).profil
+      if (p) { setProfil(p); profilYaz(p) } // silinen tarlanın ürünü kalana geçmesin
       setEkleModu(kalan.length > 0)
     } else {
       setTarlaS(aktifTarla())
@@ -995,7 +1030,7 @@ export default function CiftciPanel() {
             {
               id: 'ozet', ad: 'Özet',
               icerik: <OzetPaneli {...ortak} ad={ad} sesli={hesap.sesli !== false} sureler={sahne.sureler} merkez={sahne.tarla.merkez}
-                onProfil={() => setProfilAcik(true)} onGecmis={() => setGecmisAcik(true)}
+                onProfil={() => setProfilAcik(true)} onDonem={profilKaydet} onGecmis={() => setGecmisAcik(true)}
                 onRisk={(id) => { setRiskAcik(id); setSekmeIstek({ id: 'riskler', n: Date.now() }) }} />,
             },
             { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli key={riskAcik} {...ortak} acik={riskAcik} /> },

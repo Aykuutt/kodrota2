@@ -212,7 +212,7 @@ function urunSatiri(r, t) {
   const p = r?.profil || gecerliProfil(t.profil)
   if (!p) return 'Ürün girilmemiş'
   const u = urunBilgisi(p)
-  return `${u.ad} · ${u.donemler[p.donem]?.ad || ''}`
+  return `${u.ad} · ${p.donemEski ? 'dönem güncel değil' : u.donemler[p.donem]?.ad || ''}`
 }
 
 // Don riskinin 4 günlük en soğuk anı: "-2,1 °C yarın"
@@ -736,7 +736,7 @@ function Rapor({ kurum, tarlalar, riskler, bildirimler, baglantilar, ekip, muhen
     const satir = tarlalar.map((t) => {
       const p = gecerliProfil(t.profil), u = p && urunBilgisi(p)
       return [ciftciAdi(t.ciftciler), t.ciftciler?.telefon, t.ciftciler?.telegram_chat ? 'Bağlı' : 'Bağlı değil', muhendis(t), t.ad, t.il, t.ilce, t.mahalle, t.ada, t.parsel,
-        tarlaM2(t), tarlaDonum(t), u?.ad, u?.donemler[p.donem]?.ad, seviye(t, 'don'), seviye(t, 'hastalik'), seviye(t, 'yagmur'), seviye(t, 'sulama'),
+        tarlaM2(t), tarlaDonum(t), u?.ad, p?.donemEski ? 'Güncel değil' : u?.donemler[p.donem]?.ad, seviye(t, 'don'), seviye(t, 'hastalik'), seviye(t, 'yagmur'), seviye(t, 'sulama'),
         t.uydu?.ndvi?.ort, t.uydu?.egilim?.degisim, v.isler.filter((x) => x.ciftci_id === t.ciftci_id).length, new Date(t.guncellendi).toLocaleDateString('tr-TR')]
     })
     dosyaIndir(`${dosyaAdi}.csv`, csvYap([bas, ...satir]))
