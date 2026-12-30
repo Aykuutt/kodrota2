@@ -126,3 +126,18 @@ test('yer adı için bot da site de yaklaşık konum gönderir; onay metni bunu 
   assert.deepEqual(o.yerKonumu, ['37.779', '30.351'])
   assert.match((await botaYaz(5, 'uyarıları aç'))[0].text, /yaklaşık konumu.*OpenStreetMap/)
 })
+
+test("Open-Meteo'ya sadece konum gider: ad, telefon ve sohbet numarası gitmez; onay metni bunu söyler", async (t) => {
+  await ciftciEkle(1, 987654321, TARLA)
+  const fetch = t.mock.method(globalThis, 'fetch')
+  await calistir() // akşam görevi
+  await botaYaz(5, `/start ${KOD}`)
+  await botaYaz(5, 'Bu gece don var mı?')
+  const istekler = fetch.mock.calls.map((c) => c.arguments).filter(([u]) => new URL(u).host.endsWith('open-meteo.com'))
+  assert.equal(istekler.length, 2)
+  for (const [u, secenek] of istekler) {
+    assert.deepEqual([...new URL(u).searchParams.keys()].sort(), ['current', 'forecast_days', 'hourly', 'latitude', 'longitude', 'past_days', 'timezone'])
+    assert.equal(secenek, undefined) // ek başlık ya da gövde de yok
+  }
+  assert.match((await botaYaz(5, 'uyarıları aç'))[0].text, /tarlanın konumu Open-Meteo'ya gönderilir; adın, telefonun ve sohbet numaran gitmez/)
+})
