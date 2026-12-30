@@ -209,7 +209,7 @@ function don(hava, profil, analiz) {
       id: 'don', ad: 'Don', seviye: 'dusuk', gunler, enSoguk,
       ozet: `${urun.ad} için tarlan şu an boş (ekim öncesi); dondan zarar görecek bitki yok. ${sure} en düşük ${derece(en.sicaklik)} (${neZaman}).`,
       nedenler: [`${sure} en düşük sıcaklık ${enSoguk.ad}: ${derece(en.sicaklik)}`],
-      guven: { seviye: 'yuksek', neden: 'Tarlada dondan etkilenecek bitki yok.' },
+      guven: { seviye: 'yuksek', kisa: 'Bitki yok', neden: 'Tarlada dondan etkilenecek bitki yok.' },
     }
   }
 
@@ -246,16 +246,17 @@ function don(hava, profil, analiz) {
   hesap.push({ ad: 'Bitki seviyesinde tahmini', deger: enKotu.etkin, toplam: true })
   const esik = { t10: d.t10, t90: d.t90 }
 
-  // Güven: tahmin ne kadar ileride ve eşiğe ne kadar yakın
+  // Güven: tahmin ne kadar ileride ve eşiğe ne kadar yakın. Donda düzey ("Yüksek") çiftçiye yazılmaz, yerine kisa ve
+  // neden gösterilir: ölçtüğümüz doğruluk "güvenilir" demeye yetmiyor (docs/dogruluk-testi.md).
   const saatSonra = Math.max(0, saatler.indexOf(en) - simdi)
   let guven = saatSonra <= 36 ? 'yuksek' : saatSonra <= 72 ? 'orta' : 'dusuk'
-  const gNeden = [saatSonra <= 36 ? 'En soğuk an yakın (36 saat içinde), tahminler bu aralıkta güvenilir' : `En soğuk an yaklaşık ${Math.round(saatSonra / 24)} gün sonra; ileri günlerde tahmin değişebilir`]
+  const gNeden = [saatSonra <= 36 ? 'Tahmin yakın saat için; yine de yanılabilir' : `En soğuk an yaklaşık ${Math.round(saatSonra / 24)} gün sonra; ileri günlerde tahmin değişebilir`]
   if (Math.abs(enKotu.etkin - d.t10) < 1) {
     guven = guvenDusur(guven)
-    gNeden.push(`tahmin eşiğe çok yakın (fark ${r1(Math.abs(enKotu.etkin - d.t10))} °C), küçük bir sapma sonucu değiştirir`)
+    gNeden.push(`Tahmin eşiğe çok yakın (fark ${r1(Math.abs(enKotu.etkin - d.t10))} °C), küçük bir sapma sonucu değiştirir`)
   }
 
-  return { id: 'don', ad: 'Don', seviye, ozet, oneri, nedenler, gunler, hesap, esik, enSoguk, guven: { seviye: guven, neden: gNeden.join('; ') + '.' }, kaynak: d.kaynak || urun.kaynak }
+  return { id: 'don', ad: 'Don', seviye, ozet, oneri, nedenler, gunler, hesap, esik, enSoguk, guven: { seviye: guven, kisa: 'Tahmin yanılabilir', neden: gNeden.join('. ') + '.' }, kaynak: d.kaynak || urun.kaynak }
 }
 
 // ---- Hastalık ----

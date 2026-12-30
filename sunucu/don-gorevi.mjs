@@ -1,7 +1,7 @@
 // Otomatik don uyarısının işi: tarlaları oku, risk.js'teki don kuralını sadece önümüzdeki geceye uygula,
 // riskli olana Telegram'dan yaz, sonucu kaydet. Kural burada tekrar yazılmaz, risk.js'ten çağrılır.
 
-import { havaGetir, donHesapla, SEVIYE_ADI, GUVEN_ADI, HAVA_KAYNAK } from '../tarla-site/src/risk.js'
+import { havaGetir, donHesapla, SEVIYE_ADI, HAVA_KAYNAK } from '../tarla-site/src/risk.js'
 import { donemCoz, soruAnahtari, guncelleAnahtari } from '../tarla-site/src/urunler.js'
 import { hamCoz, kodTarihle } from '../tarla-site/src/telegramKodu.js'
 import { yerAdi } from '../tarla-site/src/yerAdi.js'
@@ -82,7 +82,7 @@ export function mesajYaz(is, r, { mod, tekrar }) {
     ...r.nedenler.map((n) => `• ${n}`),
     ...(is.arazi ? [] : ['• Tarlan çukurdaysa sıcaklık yaklaşık 1 °C daha düşük olabilir.']),
     '',
-    `Güven: ${GUVEN_ADI[r.guven.seviye]}. ${r.guven.neden}`,
+    r.guven.neden,
     '',
     ...(is.ilk ? ['ℹ️ Bu uyarı otomatik geldi. Kurumuna bağlı olduğun için tarlanı her akşam kontrol ediyoruz; sadece don riski varsa yazıyoruz.'] : []),
     'Uyarı almak istemezsen "uyarıları kapat" yaz.',
