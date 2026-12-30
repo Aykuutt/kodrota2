@@ -3,8 +3,9 @@
 // ve hangi veriye dayandığını "nedenler" listesinde söyler.
 // Open-Meteo: ücretsiz, hesapsız, ticari olmayan kullanım. Kaynak gösterilmeli (CC BY 4.0).
 
-import { urunBilgisi, PASIF, EKIPMAN, SULAMA } from './urunler.js'
+import { URUNLER, urunBilgisi, PASIF, EKIPMAN, SULAMA } from './urunler.js'
 import { YON_ADI } from './tarlaAnalizi.js'
+import { gunEkle, araligaKes, buGece } from './gece.js'
 
 export const HAVA_KAYNAK = 'Hava verisi: Open-Meteo.com (CC BY 4.0)'
 
@@ -59,10 +60,10 @@ export async function havaGetir(lat, lon) {
     nem: h.relative_humidity_2m[i],
     bulut: h.cloud_cover[i],
     ruzgar: h.wind_speed_10m[i],
-    yagis: h.precipitation[i] ?? 0,
+    yagis: h.precipitation[i], // boş gelirse boş kalır: "veri yok", "yağmur yok" sanılmasın
     yagisOlasilik: h.precipitation_probability[i],
     toprakNem: h.soil_moisture_3_to_9cm[i],
-    et0: h.et0_fao_evapotranspiration[i] ?? 0,
+    et0: h.et0_fao_evapotranspiration[i],
   }))
   const simdiSaat = j.current.time.slice(0, 13) + ':00'
   let simdi = saatler.findIndex((s) => s.t === simdiSaat)
@@ -86,9 +87,15 @@ function ne(t, simdiT) {
   if (fark === 1) return `${h >= 7 && h < 10 ? 'yarın sabah' : 'yarın'} ${saat}`
   return `${GUNLER[gunOf(t)]} ${saat}`
 }
+const gunAdi = (t, simdiT) => {
+  const fark = Math.round((Date.parse(t.slice(0, 10)) - Date.parse(simdiT.slice(0, 10))) / 864e5)
+  return fark === 0 ? 'bugün' : fark === 1 ? 'yarın' : GUNLER[gunOf(t)]
+}
+const itibariyla = (t) => `${t.slice(11, 16)} itibarıyla`
 const top = (a, f) => a.reduce((s, x) => s + (f(x) || 0), 0)
 const r1 = (v) => (Math.round(v * 10) / 10).toLocaleString('tr-TR')
 const derece = (v) => `${r1(v)} °C`
+export const buyuk = (s) => s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1)
 const r2 = (v) => v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 // seviye: 'kritik' > 'yuksek' > 'orta' > 'dusuk'
@@ -116,6 +123,9 @@ function gunlukEnDusuk(saatler, bas, gunSayisi = 4) {
   }
   return gunler
 }
+
+// En riskli gün; eşitse bitki seviyesi en soğuk olan
+const enKotuGun = (gunler) => [...gunler].sort((a, b) => SIRA[a.seviye] - SIRA[b.seviye] || a.etkin - b.etkin)[0]
 
 function donSeviyesi(etkin, d) {
   if (d.t10 == null) return 'dusuk'
@@ -166,7 +176,7 @@ function ekipmanTavsiyesi(ekipman, { en, simdiT, anlik, radyasyon, etkin, d }) {
 }
 
 // hava.bas: bakılacak ilk saatin sırası (verilmezse şimdi); hava.aralik: bakılan sürenin adı ("Bu gece"). İkisi de
-// sadece kısaltılmış aralık içindir (sunucu/gece.mjs); "şimdi" ve güven hesabı her zaman gerçek saate göredir.
+// sadece kısaltılmış aralık içindir (gece.js); "şimdi" ve güven hesabı her zaman gerçek saate göredir.
 function don(hava, profil, analiz) {
   const urun = urunBilgisi(profil)
   const d = urun.donemler[profil.donem]
@@ -184,10 +194,10 @@ function don(hava, profil, analiz) {
   gunler.forEach((g) => {
     const k = Math.round((Date.parse(g.tarih) - Date.parse(simdiT.slice(0, 10))) / 864e5)
     g.etiket = k === 0 ? 'Bugün' : k === 1 ? 'Yarın' : g.kisa
-    g.etiketUzun = k === 0 ? 'bugün' : k === 1 ? 'yarın' : GUNLER[gunOf(g.tarih)]
+    g.etiketUzun = gunAdi(g.tarih, simdiT)
   })
 
-  const enKotu = [...gunler].sort((a, b) => SIRA[a.seviye] - SIRA[b.seviye] || a.etkin - b.etkin)[0]
+  const enKotu = enKotuGun(gunler)
   const en = enKotu.en
   const seviye = enKotu.seviye
   const enSoguk = { t: en.t, ad: ne(en.t, simdiT) }
@@ -383,9 +393,11 @@ function sulama({ saatler, simdi }, profil) {
   const urun = urunBilgisi(profil)
   const d = urun.donemler[profil.donem]
   const ileri = saatler.slice(simdi, simdi + 72)
+  const simdiT = saatler[simdi].t
   const nem = saatler[simdi].toprakNem
   const et0 = top(ileri, (s) => s.et0)
   const yagis = top(ileri, (s) => s.yagis)
+  const eksik = nem == null || ileri.some((s) => s.yagis == null || s.et0 == null)
   const nedenler = [
     `Toprak nemi (3–9 cm): ${nem != null ? `%${r1(nem * 100)}` : 'bilinmiyor'}`,
     `3 günde bitkinin kaybedeceği su (buharlaşma): ${r1(et0)} mm`,
@@ -405,33 +417,169 @@ function sulama({ saatler, simdi }, profil) {
     yok: '',
   }[profil.sulama]
   const fazla = urun.tur === 'agac' ? ' Fazla su köklere zarar verir, bodur ağaçlarda yatmaya yol açabilir.' : ' Fazla su kök çürümesine yol açabilir.'
-  const adlar = { yuksek: 'Gerekli', orta: 'Yakında', dusuk: 'Gerek yok' }
+  const adlar = { yuksek: 'Gerekli', orta: 'Yakında', dusuk: 'Gerek yok', bilgi: 'Bilgi yok' }
 
   let seviye = 'dusuk', ozet, oneri = null
+  // "Bugün ne yapayım?" kartının satırı (bugunNeYapayim)
+  let satir = { karar: 'Gerekmez', renk: 'dusuk', zaman: itibariyla(simdiT) }
   if (profil.sulama === 'yok') {
+    satir = { ...satir, karar: 'Sulanmıyor', renk: 'bilgi', neden: 'Profilinde sulama yapmadığını seçmişsin.' }
     ozet = `Kuru tarım yapıyorsun; bilgi için toprak nemi %${nem != null ? r1(nem * 100) : '?'}, 3 günde ${r1(yagis)} mm yağış bekleniyor (${yagisTuru(yagis)}${olas != null ? `, olasılık %${olas}` : ''}).`
-  } else if (PASIF.has(profil.donem) && !(nem != null && nem < 0.12)) {
+  } else if (PASIF.has(profil.donem) && nem >= 0.12) {
+    satir.neden = profil.donem === 'bos' ? 'Tarla boş, su isteyen bitki yok.' : `${d.ad} döneminde su ihtiyacı çok az.`
     ozet = profil.donem === 'bos'
-      ? `Tarlan şu an boş (ekim öncesi): sulama gerekmez. Toprak nemi %${nem != null ? r1(nem * 100) : '?'}; ekimden önce bu değeri takip et.`
-      : `${d.ad} döneminde bitkinin su ihtiyacı çok az; toprak nemi %${nem != null ? r1(nem * 100) : '?'}. Şimdi sulamaya gerek yok.${fazla}`
+      ? `Tarlan şu an boş (ekim öncesi): sulama gerekmez. Toprak nemi %${r1(nem * 100)}; ekimden önce bu değeri takip et.`
+      : `${d.ad} döneminde bitkinin su ihtiyacı çok az; toprak nemi %${r1(nem * 100)}. Şimdi sulamaya gerek yok.${fazla}`
   } else if (yagis >= 5) {
     // "yağmur bekleniyor" ifadesi kurum raporunda (SKA 12) ertelenen sulamayı saymak için aranıyor; değiştirme
     ozet = `3 gün içinde ${r1(yagis)} mm yağmur bekleniyor (${yagisTuru(yagis)}, dönüm başına ~${Math.round(yagis)} ton su${olas != null ? `; olasılık %${olas}` : ''}).`
     oneri = 'Sulamayı yağmurdan sonraya bırak, su ve emek boşa gitmesin.'
-  } else if (nem != null && nem < 0.15 && et0 - yagis > 4) {
+    const ilk = ileri.find((s) => s.yagis >= 0.2) || ileri.find((s) => s.yagis > 0)
+    satir = { karar: 'Ertele', renk: 'orta', zaman: ne(ilk.t, simdiT), neden: `Yağmur başlıyor, 3 günde ${r1(yagis)} mm bekleniyor.` }
+  } else if (eksik) {
+    seviye = 'bilgi'
+    ozet = 'Toprak nemi ya da yağış verisi eksik; sulama gerekip gerekmediğini bilmiyorum. Toprağı elinle kontrol et.'
+    satir = bilmiyorum('Toprak nemi ya da yağış verisi eksik.')
+  } else if (nem < 0.15 && et0 - yagis > 4) {
     seviye = 'yuksek'
+    satir = { karar: 'Sula', renk: 'yuksek', zaman: { damla: 'sabah erken', yagmurlama: 'rüzgârsız sabah ya da akşam', salma: 'akşam serinliğinde' }[profil.sulama], neden: `Toprak kuruyor (nem %${r1(nem * 100)}), 3 günde ${r1(yagis)} mm yağmur bekleniyor.` }
     ozet = `Toprak kuruyor (nem %${r1(nem * 100)}) ve 3 günde ${r1(et0)} mm su kaybı var, yağmur yok: sulama zamanı.`
     oneri = yontem || null
-  } else if (nem != null && nem < 0.22 && et0 - yagis > 6) {
+  } else if (nem < 0.22 && et0 - yagis > 6) {
     seviye = 'orta'
+    satir = { karar: 'Planla', renk: 'orta', zaman: '1–2 gün içinde', neden: `Toprak nemi azalıyor (%${r1(nem * 100)}).` }
     ozet = `Toprak nemi azalıyor (%${r1(nem * 100)}).`
     oneri = `1–2 gün içinde sulamayı planla. ${yontem}`.trim()
   } else {
-    ozet = `Toprakta yeterli nem var (%${nem != null ? r1(nem * 100) : '?'}); 3 günlük su kaybı ${r1(et0)} mm. Şimdilik sulamaya gerek yok.${fazla}`
+    ozet = `Toprakta yeterli nem var (%${r1(nem * 100)}); 3 günlük su kaybı ${r1(et0)} mm. Şimdilik sulamaya gerek yok.${fazla}`
+    satir.neden = `Toprakta yeterli nem var (%${r1(nem * 100)}).`
   }
   if (gecen != null && seviye === 'dusuk' && gecen < 3 && profil.sulama !== 'yok') ozet += ` ${gecen === 0 ? 'Bugün' : `${gecen} gün önce`} zaten sulamışsın.`
   const guven = { seviye: 'orta', neden: 'Toprak nemi tarlada ölçülmüyor, hava modelinden tahmin ediliyor. Karar vermeden önce toprağı elinle de kontrol et.' }
-  return { id: 'sulama', ad: 'Sulama', seviye, ozet, oneri, nedenler, guven, seviyeAdi: adlar[seviye] }
+  return { id: 'sulama', ad: 'Sulama', seviye, ozet, oneri, nedenler, guven, seviyeAdi: adlar[seviye], satir }
+}
+
+// ---- İlaçlama saati ----
+// Kural: gündüz (06.00–21.00), rüzgâr en fazla 15 km/s, 8–27 °C, o saatte yağmur yok ve sonraki 6 saatte 0,5 mm'den az.
+// Botun cevabı ve "Bugün ne yapayım?" kartı aynı hesabı kullanır. Sadece havaya bakar: ilaç gerekip gerekmediğini ve
+// hangisinin atılacağını söylemez.
+const ILAC_ENGEL = [
+  ['rüzgâr sert', (h, i) => h[i].ruzgar > 15],
+  ['yağmur var ya da olası', (h, i) => h[i].yagis >= 0.1 || (h[i].yagisOlasilik ?? 0) >= 40 || top(h.slice(i, i + 6), (x) => x.yagis) >= 0.5],
+  ['hava çok soğuk', (h, i) => h[i].sicaklik < 8],
+  ['hava çok sıcak', (h, i) => h[i].sicaklik > 27],
+]
+const ilacVerisiVar = (h, i) => [h[i].ruzgar, h[i].sicaklik, ...h.slice(i, i + 6).map((x) => x.yagis)].every(Number.isFinite)
+
+// gun verilirse sadece o gün, verilmezse önümüzdeki 72 saat. Dönüş:
+//   araliklar: en az 2 saatlik uygun aralıklar, { bas, bit } saatler dizisindeki yerleri
+//   engel: en sık görülen engel; eksik: bakılan saatlerden birinin verisi yok
+export function ilacAraliklari({ saatler: h, simdi }, gun) {
+  const say = ILAC_ENGEL.map(() => 0), bloklar = []
+  let eksik = false
+  for (let i = simdi; i < (gun ? h.length : Math.min(h.length, simdi + 72)); i++) {
+    const saati = +h[i].t.slice(11, 13)
+    if (saati < 6 || saati > 20 || (gun && h[i].t.slice(0, 10) !== gun)) continue
+    if (!ilacVerisiVar(h, i)) { eksik = true; continue }
+    const engeller = ILAC_ENGEL.map(([, var_]) => var_(h, i))
+    engeller.forEach((e, k) => { say[k] += e })
+    if (engeller.includes(true)) continue
+    const b = bloklar.at(-1)
+    if (b?.bit === i - 1) b.bit = i
+    else bloklar.push({ bas: i, bit: i })
+  }
+  const enCok = Math.max(...say)
+  const engel = enCok ? ILAC_ENGEL[say.indexOf(enCok)][0] : eksik ? 'hava verisi eksik' : 'gündüz saati kalmadı'
+  return { araliklar: bloklar.filter((b) => b.bit > b.bas), engel, eksik }
+}
+
+// ---- Bugün ne yapayım? ----
+// Çiftçi panelinin ilk kartı. Burada yeni eşik ve yeni hesap yoktur; kararlar yukarıdaki kurallardan gelir.
+// Satır: { id, ad, karar (tek kelime), renk (risk seviyesi adı), zaman, neden }. Veri yoksa karar "Bilmiyorum"dur.
+const bilmiyorum = (neden, zaman = null) => ({ karar: 'Bilmiyorum', renk: 'bilgi', zaman, neden })
+const EKSIK_SAAT = 'Hava verisinde eksik saat var.'
+const donVar = (g) => g.seviye === 'kritik' || g.seviye === 'yuksek'
+
+// Bugün dahil 4 gün eksiksiz mi? Boş sıcaklık hesapta 0 °C sayılır, yanlış karar çıkar.
+function dortGunTamam({ saatler, simdi }) {
+  const son = gunEkle(saatler[simdi].t.slice(0, 10), 3) + 'T23:00'
+  const bit = saatler.findIndex((s) => s.t === son)
+  return bit >= simdi && saatler.slice(simdi, bit + 1).every((s) => [s.sicaklik, s.bulut, s.ruzgar].every(Number.isFinite))
+}
+// Eşikle karşılaştırılan bitki seviyesidir; havadan farklıysa ikisi de yazılır
+const sicakligi = (g) => `hava ${derece(g.en.sicaklik)}${g.etkin < g.en.sicaklik - 0.05 ? `, bitki seviyesi ${derece(g.etkin)}` : ''}`
+
+function donSatiri(hava, profil, analiz) {
+  if (!dortGunTamam(hava)) return bilmiyorum(EKSIK_SAAT)
+  const simdiT = hava.saatler[hava.simdi].t
+  const r = donRiski(hava, profil, analiz)
+  const enKotu = enKotuGun(r.gunler)
+  const { t10 } = urunBilgisi(profil).donemler[profil.donem]
+  if (r.seviye === 'bilgi') return bilmiyorum(`${profil.donemEski ? 'Dönem bilgin eskidi' : `${profil.urunAdi} için don eşiğini bilmiyoruz`}; 4 günde en düşük ${sicakligi(enKotu)}.`, ne(enKotu.en.t, simdiT))
+  // Önce bu gece, sonra don beklenen ilk gün: ileride daha büyük bir don olması yakındakini gizlemesin
+  const { ilk, son } = buGece(hava)
+  const gece = enKotuGun(don(araligaKes(hava, ilk, son), profil, analiz).gunler)
+  const g = donVar(gece) ? gece
+    : r.gunler.find(donVar) || (gece.seviye === 'orta' ? gece : r.gunler.find((x) => x.seviye === 'orta')) || enKotu
+  const satir = { renk: g.seviye, zaman: ne(g.en.t, simdiT) }
+  if (g.seviye === 'dusuk') {
+    // Sıfırın altı bekleniyorsa "don yok" denmez: don var ama bu dönemde zarar eşiğinin üstünde kalıyor
+    return { ...satir, karar: g.etkin <= 0 ? 'Zararsız' : 'Beklenmiyor', neden: `4 günde en düşük ${sicakligi(g)}; ${t10 == null ? 'tarla boş, zarar görecek bitki yok' : `zarar eşiği ${derece(t10)}`}.` }
+  }
+  const sonra = SIRA[enKotu.seviye] < SIRA[g.seviye] ? ` Daha büyük risk: ${ne(enKotu.en.t, simdiT)}, hava ${derece(enKotu.en.sicaklik)}.` : ''
+  return { ...satir, karar: donVar(g) ? 'Hazırlan' : 'Dikkat', neden: buyuk(`${sicakligi(g)}; zarar eşiği ${derece(t10)}.${sonra}`) }
+}
+
+function ilacSatiri(hava, profil) {
+  const h = hava.saatler, simdiT = h[hava.simdi].t
+  if (profil.donem === 'bos') return { karar: 'Gerekmez', renk: 'dusuk', zaman: itibariyla(simdiT), neden: 'Tarla boş, ilaçlanacak bitki yok.' }
+  const saatleri = ({ bas, bit }) => `${gunAdi(h[bas].t, simdiT)} ${h[bas].t.slice(11, 16)}–${+h[bit].t.slice(11, 13) + 1}:00`
+  const kis = PASIF.has(profil.donem) ? ' Bu dönemde sadece kış ilaçlaması yapılır.' : ''
+  const bugun = ilacAraliklari(hava, simdiT.slice(0, 10))
+  if (bugun.araliklar.length) {
+    const b = bugun.araliklar[0]
+    return { karar: 'Uygun', renk: 'dusuk', zaman: saatleri(b), neden: `Hava uygun: rüzgâr en fazla ${r1(Math.max(...h.slice(b.bas, b.bit + 1).map((x) => x.ruzgar)))} km/s, sonraki 6 saatte yağmur beklenmiyor.${kis}` }
+  }
+  const genel = ilacAraliklari(hava)
+  if (bugun.eksik || (genel.eksik && !genel.araliklar.length)) return bilmiyorum(EKSIK_SAAT)
+  return genel.araliklar.length
+    ? { karar: 'Bekle', renk: 'orta', zaman: saatleri(genel.araliklar[0]), neden: `İlk uygun saat bu. Bugün olmaz: ${bugun.engel}.${kis}` }
+    : { karar: 'Bekle', renk: 'orta', zaman: '3 gün içinde', neden: `Uygun 2 saatlik aralık yok: ${genel.engel}.${kis}` }
+}
+
+// Ekim / dikim: yalnızca tarla boşken ya da fide dönemindeyken; diğer dönemlerde null. Ekilen bitki önce fide olur, bu
+// yüzden var olan fide eşiği (urunler.js) kullanılır. Bot "ekim yapayım mı?" sorusuna aynı kararı verir.
+export function ekimKarari(hava, profil, analiz) {
+  if (profil.donem !== 'bos' && profil.donem !== 'fide') return null
+  if (!dortGunTamam(hava)) return bilmiyorum(EKSIK_SAAT)
+  // Elle yazılan üründe girilen eşik o anki dönemindir; tarla boşken fideninki bilinmiyor
+  const p = { ...profil, donem: 'fide', ...(profil.urun === 'diger' && profil.donem === 'bos' && { esik: null }) }
+  const { ad, donemler: { fide: { t10 } } } = urunBilgisi(p)
+  const { gunler, nedenler } = don(hava, p, analiz)
+  const simdiT = hava.saatler[hava.simdi].t
+  const g = enKotuGun(gunler)
+  const zaman = ne(g.en.t, simdiT), esik = `fide için zarar eşiği ${derece(t10)}`
+  if (t10 == null) return bilmiyorum(`${ad} fidesinin don eşiğini bilmiyoruz; 4 günde en düşük ${sicakligi(g)}.`, zaman)
+  if (donVar(g)) return { karar: 'Ertele', renk: g.seviye, zaman, neden: `Don bekleniyor: ${sicakligi(g)}; ${esik}.`, nedenler }
+  // Ürün takviminde fide dönemi bu ay ya da gelecek ay değilse mevsimi değildir: kışın 4 donsuz gün "uygun" demek değildir
+  const takvim = URUNLER[p.urun]?.takvim, ay = +simdiT.slice(5, 7)
+  if (profil.donem === 'bos' && takvim && ![ay, (ay % 12) + 1].some((a) => takvim[a] === 'fide')) {
+    const aylar = Object.keys(takvim).filter((a) => takvim[a] === 'fide').map((a) => AYLAR[a - 1].toLocaleLowerCase('tr-TR')).join(' ve ')
+    return { karar: 'Bekle', renk: 'orta', zaman: aylar, neden: `Takvime göre fide dönemi o aylarda. 4 günde en düşük ${sicakligi(g)}.`, nedenler }
+  }
+  if (g.seviye === 'orta') return { karar: 'Dikkat', renk: 'orta', zaman, neden: buyuk(`${sicakligi(g)}; ${esik}, çok yakın. Karar vermeden yarın yeniden bak.`), nedenler }
+  return { karar: 'Uygun', renk: 'dusuk', zaman, neden: `4 günde en düşük ${sicakligi(g)}; ${esik}. Daha sonrasını bilmiyoruz.`, nedenler }
+}
+
+// hava yoksa (alınamadıysa) bütün satırlar "Bilmiyorum" olur
+export function bugunNeYapayim(hava, profil, analiz) {
+  const satir = (id, ad, karar) => ({ id, ad, ...(hava ? karar() : bilmiyorum('Hava verisi alınamadı.')) })
+  return [
+    satir('don', 'Don', () => donSatiri(hava, profil, analiz)),
+    satir('ilac', 'İlaçlama', () => ilacSatiri(hava, profil)),
+    satir('sulama', 'Sulama', () => sulama(hava, profil).satir),
+    (profil.donem === 'bos' || profil.donem === 'fide') && satir('ekim', 'Ekim / dikim', () => ekimKarari(hava, profil, analiz)),
+  ].filter(Boolean)
 }
 
 // ---- Tarlaya özel notlar (uydu ve araziden) ----
@@ -471,15 +619,17 @@ function tarihYaz(t) {
 // Sadece don kuralını çalıştırır (geçmiş don gecesi tekrar oynatması için)
 export function donHesapla(hava, profil, analiz) {
   const r = don(hava, profil, analiz)
-  return { ...r, ozet: r.ozet.charAt(0).toLocaleUpperCase('tr-TR') + r.ozet.slice(1) }
+  return { ...r, ozet: buyuk(r.ozet) }
+}
+
+// Eşiği bilinmeyen (elle yazılan) üründe risk seviyesi verilmez
+function donRiski(hava, profil, analiz) {
+  const r = don(hava, profil, analiz)
+  return profil.urun === 'diger' && profil.donem !== 'bos' && profil.esik == null ? donEsiksiz(hava, profil, r) : r
 }
 
 export function riskleriHesapla(hava, profil, analiz) {
-  const buyuk = (s) => s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1)
-  const diger = profil.urun === 'diger' && profil.donem !== 'bos'
-  let d = don(hava, profil, analiz)
-  if (diger && profil.esik == null) d = donEsiksiz(hava, profil, d)
-  const liste = [d, profil.urun === 'diger' ? hastalikBilinmeyen(hava, profil) : hastalik(hava, profil), yagmur(hava, profil), sulama(hava, profil)]
+  const liste = [donRiski(hava, profil, analiz), profil.urun === 'diger' ? hastalikBilinmeyen(hava, profil) : hastalik(hava, profil), yagmur(hava, profil), sulama(hava, profil)]
     .map((r) => ({ ...r, ozet: buyuk(r.ozet), oneri: r.oneri ? buyuk(r.oneri) : null }))
   // İlk söylenecek: en yüksek risk (eşitse don > hastalık > yağmur > sulama)
   const oncelikli = [...liste].sort((a, b) => SIRA[a.seviye] - SIRA[b.seviye])[0]

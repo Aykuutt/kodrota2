@@ -490,6 +490,16 @@ html:has(body[data-sayfa='tanitim']) { scroll-behavior: smooth; scroll-padding-t
 .neden h3 { margin: 2px 0 6px; font-size: 1.2rem; }
 .neden p { margin: 0; line-height: 1.5; color: #424245; }
 
+/* Ne kadar tutuyoruz? */
+.tutma { max-width: 1024px; margin: 40px auto 0; padding: 32px 30px; border-radius: 28px; background: #fff; }
+.tutma-yerler { list-style: none; display: grid; gap: 18px; margin: 0; padding: 0; }
+.tutma-yerler li { display: grid; grid-template-columns: 180px 1fr 280px; align-items: center; gap: 6px 20px; }
+.tutma-cubuk { height: 8px; border-radius: 4px; background: rgba(0, 113, 227, 0.16); }
+.tutma-cubuk i { display: block; height: 100%; border-radius: 4px; background: var(--mavi); }
+.tutma-notlar { margin: 26px 0 20px; padding-left: 20px; line-height: 1.5; color: #424245; }
+.tutma-notlar li + li { margin-top: 6px; }
+.tutma small { font-size: 0.8rem; line-height: 1.5; color: var(--ikincil); }
+
 /* Demo kartları */
 .demolar {
   max-width: 1024px;
@@ -540,6 +550,8 @@ html:has(body[data-sayfa='tanitim']) { scroll-behavior: smooth; scroll-padding-t
   .rakamlar, .kimler { grid-template-columns: 1fr 1fr; }
   .bento, .adimlar, .iki-sutun, .neden, .demolar { grid-template-columns: 1fr; }
   .kutu.genis { grid-column: auto; }
+  .tutma { padding: 24px 20px; }
+  .tutma-yerler li { grid-template-columns: 1fr; }
   .bolum { padding: 80px 22px; }
   .vitrin { height: 52vh; }
   .vitrin-not { gap: 10px; font-size: 0.72rem; }
@@ -721,11 +733,22 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 }
 @keyframes ap-don { to { transform: rotate(360deg); } }
 
+/* ---- Sonuç: Bugün ne yapayım? ---- */
+.ap-bugun { margin-bottom: 14px; padding: 14px; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px var(--ap-ayirac); }
+.ap-bugun .ap-baslik { margin: 0 0 6px; font-size: 1.15rem; }
+.ap-bugun ul { list-style: none; margin: 0; padding: 0; }
+.ap-bugun li { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 3px 8px; padding: 9px 0; border-top: 1px solid var(--ap-ayirac); }
+.ap-bugun li i { font-style: normal; }
+.ap-bugun li p { grid-column: 2 / -1; margin: 0; font-size: 0.86rem; line-height: 1.4; color: #3a3a3c; }
+.ap-bugun li p b { font-weight: 600; color: var(--ap-yazi); }
+.ap-bugun .ap-rozet { font-size: 0.88rem; }
+.ap-bugun .ap-not { margin: 4px 0 0; font-size: 0.8rem; }
+
 /* ---- Sonuç: Özet ---- */
 .ap .uydu-panel.sekmeli .ap-ozet, .ap .uydu-panel.sekmeli .ap-riskler { margin-top: 2px; }
 .ap-ajan { padding: 16px; border-radius: 18px; margin-bottom: 16px; background: #e8f7ec; }
 .ap-ajan.bilgi, .ap-gun.bilgi { background: #f0f0f3; } .ap-gun.bilgi i { color: #6e6e73; }
-.ap-risk.bilgi .ap-rozet { background: #e8e8ed; color: #55555a; }
+.ap-risk.bilgi .ap-rozet, .ap-bugun .bilgi .ap-rozet { background: #e8e8ed; color: #55555a; }
 .ap-ajan.orta { background: #fff7d6; }
 .ap-ajan.yuksek { background: #ffeedb; }
 .ap-ajan.kritik { background: #ffe5e3; }
@@ -772,9 +795,9 @@ body[data-sayfa='giris'] { background: #f5f5f7; color: var(--ap-yazi); font-fami
 .ap-risk summary::-webkit-details-marker { display: none; }
 .ap-risk summary b { font-size: 1rem; }
 .ap-rozet { padding: 4px 10px; border-radius: 980px; font-size: 0.75rem; font-weight: 600; background: #e3f6e8; color: #1f8f4e; }
-.ap-risk.orta .ap-rozet { background: #fff2c2; color: #a05a00; }
-.ap-risk.yuksek .ap-rozet { background: #ffe2c6; color: #c93400; }
-.ap-risk.kritik .ap-rozet { background: #ffd6d3; color: #d70015; }
+.ap-risk.orta .ap-rozet, .ap-bugun .orta .ap-rozet { background: #fff2c2; color: #a05a00; }
+.ap-risk.yuksek .ap-rozet, .ap-bugun .yuksek .ap-rozet { background: #ffe2c6; color: #c93400; }
+.ap-risk.kritik .ap-rozet, .ap-bugun .kritik .ap-rozet { background: #ffd6d3; color: #d70015; }
 .ap-risk > p { margin: 0 14px 8px; font-size: 0.92rem; line-height: 1.45; }
 .ap-risk ul { margin: 0 14px 12px; padding-left: 18px; font-size: 0.83rem; color: #3a3a3c; line-height: 1.5; }
 .ap-risk .ap-kaynak { margin: -4px 14px 12px; }
