@@ -7,10 +7,12 @@
   "functions": {
     "api/tarla.mjs": { "maxDuration": 60, "memory": 1024 },
     "api/telegram.mjs": { "maxDuration": 60 },
-    "api/don-uyarisi.mjs": { "maxDuration": 300 }
+    "api/don-uyarisi.mjs": { "maxDuration": 300 },
+    "api/sabah-sorusu.mjs": { "maxDuration": 300 }
   },
   "crons": [
     { "path": "/api/don-uyarisi", "schedule": "0 15 * * *" },
-    { "path": "/api/don-uyarisi", "schedule": "0 16 * * *" }
+    { "path": "/api/don-uyarisi", "schedule": "0 16 * * *" },
+    { "path": "/api/sabah-sorusu", "schedule": "0 6 * * *" }
   ]
 }

@@ -1,3 +1,6 @@
+// Elle yapıştırırken tırnak, boşluk ya da "TELEGRAM_BOT_TOKEN=" kaçabiliyor: sadece anahtarın kendisini al
+export const anahtarAyikla = (v) => String(v || '').match(/(\d{6,}:[\w-]{20,})/)?.[1] || ''
+
 // Sonuç: { durum: 'gonderildi', mesajNo } | { durum: 'hata' } (Telegram reddetti, gitmediği kesin)
 //      | { durum: 'belirsiz' } (zaman aşımı, bağlantı kopması ya da Telegram sunucu hatası)
 export async function telegramaGonder(bot, chat_id, text, reply_markup) {

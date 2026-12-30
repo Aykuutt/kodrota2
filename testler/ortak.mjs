@@ -12,7 +12,8 @@ Object.assign(process.env, {
   TELEGRAM_BOT_TOKEN: BOT, VITE_SUPABASE_URL: 'https://db.test', VITE_SUPABASE_ANON_KEY: 'sb_publishable_test',
   SUPABASE_SECRET_KEY: 'sb_secret_test', CRON_SECRET: CRON, DON_UYARI_MODU: 'canli', TEST_CHAT_ID: '1',
 })
-const { default: gorevAdresi } = await import('../api/don-uyarisi.mjs')
+const { default: aksamAdresi } = await import('../api/don-uyarisi.mjs')
+const { default: sabahAdresi } = await import('../api/sabah-sorusu.mjs')
 const { default: botAdresi, gizliAnahtar } = await import('../api/telegram.mjs')
 const { geceTarihi } = await import('../sunucu/gece.mjs')
 
@@ -23,7 +24,8 @@ export const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}
 export const TOKEN = (n) => String(n).padStart(12, 'a')
 
 // Testlerin okuyup değiştirdiği durum
-export const o = { pg: null, giden: [], sabit: {}, telegram: () => null, hava: () => geceEn(-4), yerSorgusu: 0, yer: null }
+// giden: gönderilen mesajlar; bildirim: düğmeye basınca çıkan yazılar; webhook: Telegram'ın bota ilettiği olay türleri
+export const o = { pg: null, giden: [], bildirim: [], webhook: [], sabit: {}, telegram: () => null, hava: () => geceEn(-4), yerSorgusu: 0, yer: null }
 
 export const saat = (t) => mock.timers.setTime(+new Date(t))
 export const ilerlet = (ms) => mock.timers.setTime(Date.now() + ms)
@@ -73,10 +75,16 @@ globalThis.fetch = async (adres, secenek = {}) => {
     return o.yer ? json({ address: o.yer }) : json({ error: 'yok' }, 500)
   }
   if (u.host === 'api.telegram.org') {
-    const y = u.pathname.split('/').pop(), g = JSON.parse(secenek.body)
+    const y = u.pathname.split('/').pop(), g = JSON.parse(secenek.body || '{}')
+    if (y === 'getWebhookInfo') return json({ ok: true, result: { allowed_updates: o.webhook } })
+    if (y === 'answerCallbackQuery') { o.bildirim.push(g); return json({ ok: true, result: true }) }
     if (y === 'getChat') return json({ ok: true, result: { pinned_message: o.sabit[g.chat_id] } })
     if (y === 'pinChatMessage') { sabitle(g.chat_id, o.giden[g.message_id - 1].text); return json({ ok: true, result: true }) }
-    if (y === 'editMessageText') { o.sabit[g.chat_id].text = g.text; return json({ ok: true, result: true }) }
+    if (y === 'editMessageText') {
+      if (o.sabit[g.chat_id]?.message_id === g.message_id) o.sabit[g.chat_id].text = g.text
+      else Object.assign(o.giden[g.message_id - 1], { text: g.text, reply_markup: g.reply_markup })
+      return json({ ok: true, result: true })
+    }
     if (y === 'sendMessage') {
       const c = await o.telegram(g)
       if (c) return c
@@ -97,11 +105,13 @@ export const olarak = (rol, q, p, uid = '') => o.pg.transaction(async (tx) => {
 })
 
 export const cevap = () => ({ setHeader() {}, status(k) { this.kod = k; return this }, json(v) { this.govde = v; return this }, end() { return this } })
-export async function calistir(basliklar = { authorization: `Bearer ${CRON}` }) {
+async function gorevCagir(adres, basliklar = { authorization: `Bearer ${CRON}` }) {
   const r = cevap()
-  await gorevAdresi({ method: 'GET', headers: basliklar }, r)
+  await adres({ method: 'GET', headers: basliklar }, r)
   return r
 }
+export const calistir = (basliklar) => gorevCagir(aksamAdresi, basliklar)
+export const sabahCalistir = (basliklar) => gorevCagir(sabahAdresi, basliklar)
 export async function botaGonder(govde) {
   const once = o.giden.length, r = cevap()
   await botAdresi({ method: 'POST', headers: { 'x-telegram-bot-api-secret-token': gizliAnahtar(BOT) }, body: govde }, r)
@@ -109,6 +119,15 @@ export async function botaGonder(govde) {
   return o.giden.slice(once)
 }
 export const botaYaz = (chat, text, ek = {}) => botaGonder({ message: { chat: { id: chat, type: 'private' }, from: { first_name: 'Test' }, text, ...ek } })
+
+// Giden mesajın altındaki düğmeye basar; dönüş: çiftçinin gördüğü bildirim
+export async function dugmeyeBas(mesaj, yazi, { chat = mesaj.chat_id, okunur = true } = {}) {
+  const { callback_data: data } = mesaj.reply_markup.inline_keyboard.flat().find((d) => d.text === yazi)
+  assert.ok(Buffer.byteLength(data) <= 64, 'Telegram sınırı')
+  const message = { chat: { id: chat }, message_id: o.giden.indexOf(mesaj) + 1, ...(okunur && { text: mesaj.text }) }
+  await botaGonder({ callback_query: { id: 'q', from: { id: chat }, message, data } })
+  return o.bildirim.at(-1).text
+}
 
 // Kuruma bağlı çiftçi ve tarlaları
 export async function ciftciEkle(n, chat, tarlalar) {
@@ -141,7 +160,7 @@ export function kur() {
   })
   beforeEach(async () => {
     saat(VARSAYILAN_SAAT)
-    Object.assign(o, { giden: [], sabit: {}, telegram: () => null, hava: () => geceEn(-4), yerSorgusu: 0, yer: { city: 'Burdur Merkez', province: 'Burdur' } })
+    Object.assign(o, { giden: [], bildirim: [], webhook: ['message', 'callback_query'], sabit: {}, telegram: () => null, hava: () => geceEn(-4), yerSorgusu: 0, yer: { city: 'Burdur Merkez', province: 'Burdur' } })
     process.env.DON_UYARI_MODU = 'canli'
     for (const t of ['auth.users', 'kurumlar', 'don_aboneleri', 'don_gorevleri']) await o.pg.exec(`delete from ${t}`)
     await o.pg.query("insert into kurumlar(id, ad, davet_kodu) values ($1, 'Test Kurum', 'TA-TEST')", [id(999)])

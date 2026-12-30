@@ -2,6 +2,7 @@
 //   node telegram-bot/webhook-ayarla.mjs          -> webhook'u kur
 //   node telegram-bot/webhook-ayarla.mjs --sil    -> kaldır (bilgisayardaki köprüye geri dönmek için)
 //   node telegram-bot/webhook-ayarla.mjs --durum  -> sadece durumu göster
+// callback_query: mesajın altındaki düğmelere basılınca gelir ("Dün gece don vurdu mu?" cevapları)
 // Bot anahtarı telegram-bot/.env dosyasından okunur ve hiçbir yere yazdırılmaz.
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -29,8 +30,10 @@ if (islem === '--sil') {
   await tg('deleteWebhook', { drop_pending_updates: false })
   console.log('Webhook kaldırıldı. Bilgisayardaki köprü (node telegram-bot/baslat.mjs) tekrar kullanılabilir.')
 } else if (islem !== '--durum') {
-  await tg('setWebhook', { url: ADRES, secret_token: GIZLI, allowed_updates: ['message'], drop_pending_updates: false })
+  await tg('setWebhook', { url: ADRES, secret_token: GIZLI, allowed_updates: ['message', 'callback_query'], drop_pending_updates: false })
   console.log(`Webhook kuruldu: ${ADRES}`)
 }
 const d = await tg('getWebhookInfo')
-console.log(`Durum: ${d.url ? `Vercel'de (${d.url})` : 'webhook yok'} · bekleyen mesaj: ${d.pending_update_count}${d.last_error_message ? ` · son hata: ${d.last_error_message}` : ''}`)
+// Liste boşsa Telegram'ın varsayılanı geçerlidir; düğmeler de ona dahildir
+const dugme = !d.allowed_updates?.length || d.allowed_updates.includes('callback_query')
+console.log(`Durum: ${d.url ? `Vercel'de (${d.url})` : 'webhook yok'} · bekleyen mesaj: ${d.pending_update_count} · düğme cevapları: ${dugme ? 'açık' : "KAPALI (webhook'u yeniden kur)"}${d.last_error_message ? ` · son hata: ${d.last_error_message}` : ''}`)

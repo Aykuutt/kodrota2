@@ -19,7 +19,7 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 ## Panelde neler var?
 - **Tarlalar:** harita (risk rengi), en riskliden sıralı liste (ürün, dönem, 4 günün en düşük sıcaklığı), tarla detayı (risklerin nedenleri, NDVI değişimi, uyarı geçmişi, tarla defteri, çiftçinin telefonu).
 - **Toplu uyarı:** "Riskli N tarlaya Telegram uyarısı gönder" ile her çiftçiye kendi tarlasının riski, önerisi ve mühendisin notu gider (`api/bildirim.mjs`).
-- **Rapor:** ürün dağılımı, bölgelere göre riskli tarla, gönderilen uyarılar ve uyarıdan sonra tarla defterine işlem yazan çiftçi sayısı.
+- **Rapor:** ürün dağılımı, bölgelere göre riskli tarla, gönderilen uyarılar, uyarıdan sonra tarla defterine işlem yazan çiftçi sayısı ve otomatik don uyarılarının tutup tutmadığı.
 - **Ekip:** yönetici "EK-…" ekip kodunu mühendislere verir; mühendis aynı sayfadan hesap açıp "Ekibe katıl" der. Yönetici tarla detayından çiftçiyi bir mühendise atar; mühendis "Bana atanan" filtresiyle kendi çiftçilerini görür.
 
 ## Telegram toplu uyarısı nasıl ulaşır?
@@ -31,7 +31,7 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 Her akşam 18.00–18.59 arasında `api/don-uyarisi.mjs` kayıtlı tarlalara bakar; o gece (sabah 10.00'a kadar) seviye "yüksek" ya da "çok yüksek" ise çiftçiye Telegram'dan yazar. 19.00–19.59 arasındaki ikinci çalışma sadece bakılmamış ya da hata vermiş tarlaları dener.
 - Kural `risk.js`'tedir, burada kopyası yoktur.
 - Kuruma bağlı çiftçide baştan açıktır (onay ekranında yazar). Diğer çiftçi botta "uyarıları aç" yazıp onaylar. İkisi de "uyarıları kapat" ile kapatır.
-- **Kayıtlar:** `don_gorevleri` her çalışmanın özeti, `don_uyarilari` tarla başına sonuç. O akşam `don_gorevleri`'nde satır yoksa görev çalışmamıştır.
+- **Kayıtlar:** `don_gorevleri` her çalışmanın özeti (`tur`: aksam / sabah), `don_uyarilari` tarla başına sonuç. O akşam `don_gorevleri`'nde satır yoksa görev çalışmamıştır.
 - **RLS:** Mevcut kurallar değişmedi. Görev `sb_secret_...` anahtarıyla çalışır; `don_*` tabloları ve fonksiyonları tarayıcıya kapalıdır.
 - **Çift mesaj:** Tarla + gece için tek kayıt açılır. Gittiği kesin olan mesaj tekrarlanmaz. Yanıt alınamadıysa bir kez daha denenir ve mesajda "ikinci kez gelmiş olabilir" yazar.
 
@@ -42,6 +42,13 @@ Her akşam 18.00–18.59 arasında `api/don-uyarisi.mjs` kayıtlı tarlalara bak
 - Sorular ve cevaplar `don_donem_sorulari` tablosundadır; "uyarıları kapat" onları da siler.
 
 **Yer adı:** Tarla bota bağlanırken bir kez OpenStreetMap'e (Nominatim) sorulur ve sabitlenen mesaja yazılır; bulunamazsa koordinat yazılır. Kurumdaki tarlada il ve ilçe çiftçinin kaydından gelir. Akşam görevi yer servisine hiç sormaz.
+
+**Sabah sorusu:** Uyarı giden gecenin sabahı 09.00–09.59 arasında `api/sabah-sorusu.mjs` aynı sohbete bir kez "Dün gece don vurdu mu?" diye sorar (Evet, vurdu / Hayır / Bilmiyorum).
+- Cevap `don_uyarilari` satırına yazılır (`cevap`, `cevap_zamani`). Yalnızca uyarının gittiği sohbetten kabul edilir, sonradan değiştirilebilir. Cevap gelmezse yeniden sorulmaz.
+- Düğmeler için webhook'un `callback_query` alması gerekir: `node telegram-bot/webhook-ayarla.mjs` bir kez çalıştırılır, `--durum` ile kontrol edilir. Kapalıysa soru gönderilmez, görev hata yazar.
+- Haftalık rapordaki "Don uyarıları tuttu mu?" bölümü `kurum_don_ozeti` fonksiyonundan yalnızca sayıları alır; test kayıtları sayılmaz, 30'dan az net cevapta yüzde yazılmaz.
+- **Sınırı:** Yalnızca uyarı giden gecelere sorulur; kaçırılan donları bu yöntem göstermez.
+- Bot kaydı olan çiftçiler dahil bütün cevaplar (SQL Editor): `select cevap, count(*) from don_uyarilari where mod = 'canli' and durum = 'gonderildi' group by 1;`
 
 Ayarlar (Vercel › Settings › Environment Variables, Production; değiştirince yeniden deploy et):
 - `SUPABASE_SECRET_KEY`: Supabase › Settings › API Keys › yeni secret key.
