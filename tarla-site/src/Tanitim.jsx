@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import Scene from './Scene.jsx'
 import VerimoLogo from './VerimoLogo.jsx'
+import { DOGRULUK } from './dogruluk.js'
 
 // Basit çizgi ikonlar (24x24)
 const ikon = {
@@ -236,6 +237,25 @@ export default function Tanitim() {
               <div><h3>{b}</h3><p>{m}</p></div>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Doğruluk: ölçülen sonuç, zayıf yanıyla birlikte */}
+      <section id="dogruluk" className="bolum gri">
+        <h2 className="belir">Ne kadar tutuyoruz?</h2>
+        <p className="bolum-giris belir">{DOGRULUK.giris}</p>
+        <div className="tutma belir">
+          <ul className="tutma-yerler">
+            {DOGRULUK.yerler.map((y) => (
+              <li key={y.ad}>
+                <b>{y.ad}</b>
+                <span className="tutma-cubuk" aria-hidden="true"><i style={{ width: `${(100 * y.bilinen) / y.don}%` }} /></span>
+                <span>{y.sonuc}</span>
+              </li>
+            ))}
+          </ul>
+          <ul className="tutma-notlar">{DOGRULUK.notlar.map((n) => <li key={n}>{n}</li>)}</ul>
+          <small>{DOGRULUK.kaynak}</small>
         </div>
       </section>
 

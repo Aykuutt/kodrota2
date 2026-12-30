@@ -3,7 +3,7 @@ import VerimoLogo from './VerimoLogo.jsx'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import UyduView from './UyduView.jsx'
-import { havaGetir, havaGetirTarih, riskleriHesapla, donHesapla, tarlaNotlari, HAVA_KAYNAK, SEVIYE_ADI, GUVEN_ADI } from './risk.js'
+import { havaGetir, havaGetirTarih, riskleriHesapla, donHesapla, bugunNeYapayim, tarlaNotlari, buyuk, HAVA_KAYNAK, SEVIYE_ADI, GUVEN_ADI } from './risk.js'
 import { URUNLER, URUN_TURU, SULAMA, EKIPMAN, urunBilgisi, turTahmin, digerDonem, listedekiUrun, onerilenDonem, varsayilanProfil, profilOku, profilYaz, ekranDurumu, DONEM_SURE } from './urunler.js'
 import { iller, ilceler, mahalleler, yerBul } from './yerler.js'
 import { karoListesi, karoCizgileri, tarlaBul, TARLA_KAYNAK } from './tarlalar.js'
@@ -413,6 +413,31 @@ function GecmisDon({ merkez, profil, analiz, onKapat }) {
 const sayi = (v) => (Math.round(v * 10) / 10).toLocaleString('tr-TR')
 const RISK_SIMGE = { don: '❄', hastalik: '🍂', yagmur: '☂', sulama: '💧' }
 
+// "Bugün ne yapayım?": kararların tamamı risk.js'ten gelir (bugunNeYapayim), burası sadece gösterir.
+// hava yoksa bütün satırlar "Bilmiyorum" olur.
+const KART_SIMGE = { ...RISK_SIMGE, ilac: '🧪', ekim: '🌱' }
+function BugunKarti({ hava, profil, analiz }) {
+  return (
+    <section className="ap-bugun">
+      <h3 className="ap-baslik">Bugün ne yapayım?</h3>
+      <ul>
+        {bugunNeYapayim(hava, profil, analiz).map((s) => (
+          <li key={s.id} className={s.renk}>
+            <i aria-hidden="true">{KART_SIMGE[s.id]}</i>
+            <b>{s.ad}</b>
+            <span className="ap-rozet">{s.karar}</span>
+            <p>{s.zaman && <b>{buyuk(s.zaman)} · </b>}{s.neden}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="ap-not">
+        Don uyarısı olmaması don olmayacak demek değildir, özellikle ovada.
+        İlaç gerekip gerekmediğine ve hangisi olduğuna ziraat mühendisin karar verir.
+      </p>
+    </section>
+  )
+}
+
 function Seslendir({ metin }) {
   const [konusuyor, setKonusuyor] = useState(false)
   useEffect(() => () => window.speechSynthesis?.cancel(), [])
@@ -540,10 +565,11 @@ function DonemUyarisi({ profil, onProfil, onDonem }) {
   )
 }
 
-function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onDonem, onRisk, onGecmis, sureler, merkez }) {
+function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onDonem, onRisk, onGecmis, onHava, sureler, merkez }) {
   const [neden, setNeden] = useState(false)
-  if (havaHata) return <p className="ap-hata">{havaHata}</p>
-  if (!hava) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
+  if (!hava && !havaHata) return <p className="ap-ikincil">Canlı hava verisi alınıyor…</p>
+  const kart = <BugunKarti hava={hava} profil={profil} analiz={analiz} />
+  if (havaHata) return <div className="ap-ozet">{kart}<p className="ap-hata">{havaHata} <button className="ap-metin" onClick={onHava}>Tekrar dene</button></p></div>
   const { liste, oncelikli } = riskleriHesapla(hava, profil, analiz)
   const don = liste[0]
   const urun = urunBilgisi(profil)
@@ -559,6 +585,7 @@ function OzetPaneli({ hava, havaHata, profil, analiz, ad, sesli, onProfil, onDon
 
   return (
     <div className="ap-ozet">
+      {kart}
       <button className="ap-profil" onClick={onProfil}>
         <span>
           {urun.ad} · {profil.donemEski ? 'dönem güncel değil' : d.ad}
@@ -829,12 +856,35 @@ export default function CiftciPanel() {
     )
   }
 
+  const havaAni = useRef(0)
+  const havaAl = (lat, lon) => {
+    const no = istek.current
+    havaAni.current = Date.now()
+    havaGetir(lat, lon)
+      .then((h) => { if (no === istek.current) { setHava(h); setHavaHata(null) } })
+      .catch((e) => {
+        if (no !== istek.current) return
+        havaAni.current = 0
+        setHava(null)
+        setHavaHata(e instanceof TypeError ? 'Hava verisine ulaşılamadı. İnternet bağlantını kontrol et.' : e.message)
+      })
+  }
+  const havaYenile = () => havaAl(sahne.tarla.merkez[1], sahne.tarla.merkez[0])
+  // Telefonda sayfa arkada açık kalıp ertesi gün yeniden açılırsa "Bugün" dünü göstermesin: bir saatten eski hava yenilenir
+  useEffect(() => {
+    if (!sahne) return
+    const bak = () => { if (!document.hidden && Date.now() - havaAni.current > 36e5) havaYenile() }
+    document.addEventListener('visibilitychange', bak)
+    window.addEventListener('online', bak)
+    return () => { document.removeEventListener('visibilitychange', bak); window.removeEventListener('online', bak) }
+  }, [sahne])
+
   // Veriyi hemen çekmeye başla; çiftçi profili doldururken uydu verisi hazırlanır.
   const veriCek = async (sec = secim) => {
     const no = ++istek.current
     setHata(null); setHava(null); setHavaHata(null); setSahne(null); setAnaliz(null)
     const [lat, lon] = merkezi(sec.noktalar)
-    havaGetir(lat, lon).then((h) => no === istek.current && setHava(h)).catch((e) => no === istek.current && setHavaHata(e.message))
+    havaAl(lat, lon)
     try {
       const sinir = sec.noktalar.map(([x, y]) => `${x.toFixed(5)},${y.toFixed(5)}`).join(';')
       const res = await fetch(`/api/tarla?sinir=${encodeURIComponent(sinir)}`)
@@ -863,7 +913,7 @@ export default function CiftciPanel() {
       const merkez = [nokta.reduce((a, p) => a + p[0], 0) / nokta.length, nokta.reduce((a, p) => a + p[1], 0) / nokta.length]
       const j = { ...v, tarla: { ...v.tarla, merkez }, anahtar: 'ornek-burdur', temel: '/uydu/', ornek: true }
       if (no !== istek.current) return
-      havaGetir(merkez[1], merkez[0]).then((h) => no === istek.current && setHava(h)).catch((e) => no === istek.current && setHavaHata(e.message))
+      havaAl(merkez[1], merkez[0])
       setSahne(j)
       tarlaAnalizi(j, j.temel).then((a) => no === istek.current && setAnaliz(a)).catch(() => {})
       // Kayıtlı değilse kaydet. Durum (state) yerine kayıttan bak: tarlalar arasında geçerken state henüz eski tarlayı gösterir
@@ -1062,7 +1112,7 @@ export default function CiftciPanel() {
             {
               id: 'ozet', ad: 'Özet',
               icerik: <OzetPaneli {...ortak} ad={ad} sesli={hesap.sesli !== false} sureler={sahne.sureler} merkez={sahne.tarla.merkez}
-                onProfil={() => setProfilAcik(true)} onDonem={profilKaydet} onGecmis={() => setGecmisAcik(true)}
+                onProfil={() => setProfilAcik(true)} onDonem={profilKaydet} onGecmis={() => setGecmisAcik(true)} onHava={havaYenile}
                 onRisk={(id) => { setRiskAcik(id); setSekmeIstek({ id: 'riskler', n: Date.now() }) }} />,
             },
             { id: 'riskler', ad: 'Riskler', icerik: <RiskPaneli key={riskAcik} {...ortak} acik={riskAcik} /> },
