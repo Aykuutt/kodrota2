@@ -111,10 +111,10 @@ export function alanHesapla(noktalar) {
 }
 export const donum = (m2) => m2 / 1000
 
-// Koordinattan il / ilçe / mahalle (OpenStreetMap Nominatim)
+// Koordinattan il / ilçe / mahalle (OpenStreetMap Nominatim). Tam konum değil yaklaşığı (3 basamak, ~100 m) gönderilir.
 export async function adresBul(lat, lon) {
   const u = new URL('https://nominatim.openstreetmap.org/reverse')
-  u.search = new URLSearchParams({ format: 'json', lat, lon, zoom: 14, 'accept-language': 'tr' })
+  u.search = new URLSearchParams({ format: 'json', lat: (+lat).toFixed(3), lon: (+lon).toFixed(3), zoom: 14, 'accept-language': 'tr' })
   const j = await (await fetch(u)).json()
   return adresCoz(j.address)
 }

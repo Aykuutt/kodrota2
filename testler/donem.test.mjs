@@ -232,7 +232,7 @@ test('tarla kodu: tarih eklenir, eski kod okunur, 64 karakter sınırına sığa
   const p = elle('elma', 'cicek', '2026-12-30T21:30:00Z') // Türkiye'de 31 Aralık 00.30
   const kod = kodla({ lat: 37.7786, lon: 30.351 }, p)
   assert.equal(hamCoz(kod).profil.donemTarih.slice(0, 10), '2026-12-31')
-  assert.ok(`${kod}_k${'a'.repeat(12)}`.length <= 64)
+  assert.ok(`${kod}_k${'a'.repeat(32)}`.length <= 64)
   const eski = kod.slice(0, -3)
   assert.equal(hamCoz(eski).profil.donem, 'cicek')
   assert.equal(kodTarihle(eski, Date.parse('2026-12-30T21:30:00Z')), kod)

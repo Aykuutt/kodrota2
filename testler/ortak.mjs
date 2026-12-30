@@ -21,11 +21,11 @@ const SEMA = readFileSync(new URL('../supabase/sema.sql', import.meta.url), 'utf
 export const VARSAYILAN_SAAT = '2027-04-10T15:10:00Z' // 10 Nisan 2027, 18.10 (Türkiye)
 export const CICEK = { urun: 'elma', donem: 'cicek', donemElle: false, sulama: 'damla', ekipman: 'yok', sonSulama: '' }
 export const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-export const TOKEN = (n) => String(n).padStart(12, 'a')
 
 // Testlerin okuyup değiştirdiği durum
-// giden: gönderilen mesajlar; bildirim: düğmeye basınca çıkan yazılar; webhook: Telegram'ın bota ilettiği olay türleri
-export const o = { pg: null, giden: [], bildirim: [], webhook: [], sabit: {}, telegram: () => null, hava: () => geceEn(-4), yerSorgusu: 0, yer: null }
+// giden: gönderilen mesajlar; bildirim: düğmeye basınca çıkan yazılar; webhook: Telegram'ın bota ilettiği olay türleri;
+// yerKonumu: yer adı servisine en son giden konum
+export const o = { pg: null, giden: [], bildirim: [], webhook: [], sabit: {}, telegram: () => null, hava: () => geceEn(-4), yerSorgusu: 0, yerKonumu: null, yer: null }
 
 export const saat = (t) => mock.timers.setTime(+new Date(t))
 export const ilerlet = (ms) => mock.timers.setTime(Date.now() + ms)
@@ -72,6 +72,7 @@ globalThis.fetch = async (adres, secenek = {}) => {
   }
   if (u.host === 'nominatim.openstreetmap.org') {
     o.yerSorgusu++
+    o.yerKonumu = [u.searchParams.get('lat'), u.searchParams.get('lon')]
     return o.yer ? json({ address: o.yer }) : json({ error: 'yok' }, 500)
   }
   if (u.host === 'api.telegram.org') {
@@ -104,6 +105,10 @@ export const olarak = (rol, q, p, uid = '') => o.pg.transaction(async (tx) => {
   return (await tx.query(q, p)).rows
 })
 
+// Çiftçi sitede "Telegram'a bağla"ya basar: sunucudan yeni bağlama anahtarı alır (bulut.js telegramAnahtari)
+export const anahtarAl = async (n) => (await olarak('authenticated', 'select telegram_anahtari_al() k', [], id(n)))[0].k
+export const semaCalistir = () => o.pg.exec(SEMA)
+
 export const cevap = () => ({ setHeader() {}, status(k) { this.kod = k; return this }, json(v) { this.govde = v; return this }, end() { return this } })
 async function gorevCagir(adres, basliklar = { authorization: `Bearer ${CRON}` }) {
   const r = cevap()
@@ -132,7 +137,7 @@ export async function dugmeyeBas(mesaj, yazi, { chat = mesaj.chat_id, okunur = t
 // Kuruma bağlı çiftçi ve tarlaları
 export async function ciftciEkle(n, chat, tarlalar) {
   await o.pg.query('insert into auth.users(id) values ($1)', [id(n)])
-  await o.pg.query("insert into ciftciler(id, ad, telefon, telegram_chat, telegram_token) values ($1, 'Test', '0555', $2, $3)", [id(n), chat, TOKEN(n)])
+  await o.pg.query("insert into ciftciler(id, ad, telefon, telegram_chat) values ($1, 'Test', '0555', $2)", [id(n), chat])
   await o.pg.query('insert into baglantilar(ciftci_id, kurum_id) values ($1, $2)', [id(n), id(999)])
   for (const [i, t] of tarlalar.entries()) {
     await o.pg.query("insert into tarlalar(id, ciftci_id, ad, il, ilce, noktalar, merkez, profil, uydu) values ($1,$2,$3,$4,$5,'[]',$6,$7,$8)",
@@ -160,7 +165,7 @@ export function kur() {
   })
   beforeEach(async () => {
     saat(VARSAYILAN_SAAT)
-    Object.assign(o, { giden: [], bildirim: [], webhook: ['message', 'callback_query'], sabit: {}, telegram: () => null, hava: () => geceEn(-4), yerSorgusu: 0, yer: { city: 'Burdur Merkez', province: 'Burdur' } })
+    Object.assign(o, { giden: [], bildirim: [], webhook: ['message', 'callback_query'], sabit: {}, telegram: () => null, hava: () => geceEn(-4), yerSorgusu: 0, yerKonumu: null, yer: { city: 'Burdur Merkez', province: 'Burdur' } })
     process.env.DON_UYARI_MODU = 'canli'
     for (const t of ['auth.users', 'kurumlar', 'don_aboneleri', 'don_gorevleri']) await o.pg.exec(`delete from ${t}`)
     await o.pg.query("insert into kurumlar(id, ad, davet_kodu) values ($1, 'Test Kurum', 'TA-TEST')", [id(999)])

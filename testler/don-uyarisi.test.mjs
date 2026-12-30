@@ -1,7 +1,7 @@
 // Otomatik don uyarısı testleri:  cd testler && npm ci && npm test   (düzenek: ortak.mjs)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BOT, CRON, CICEK, TOKEN, o, kur, saat, ilerlet, sor, olarak, id, json, sabitle, calistir, botaYaz, ciftciEkle, aboneEkle, geceEn, havaNesnesi } from './ortak.mjs'
+import { BOT, CRON, CICEK, anahtarAl, o, kur, saat, ilerlet, sor, olarak, id, json, sabitle, calistir, botaYaz, ciftciEkle, aboneEkle, geceEn, havaNesnesi } from './ortak.mjs'
 import { donGorevi } from '../sunucu/don-gorevi.mjs'
 import { geceTarihi, geceyeKes } from '../sunucu/gece.mjs'
 import { uyariKomutu } from '../sunucu/don-abonelik.mjs'
@@ -239,7 +239,7 @@ test('bot: yeni tarla bağlanınca kayıt taşınır; sadece konumla açılmaz; 
 test('bot: eski davranış sürüyor (tarla bağlama, kurum bağlantısı, soru)', async () => {
   await ciftciEkle(1, null, [{ merkez: [37.7, 30.3] }])
   const kod = kodla({ lat: 37.7, lon: 30.3 }, CICEK)
-  const [m] = await botaYaz(5, `/start ${kod}_k${TOKEN(1)}`)
+  const [m] = await botaYaz(5, `/start ${kod}_k${await anahtarAl(1)}`)
   assert.ok(m.text.includes('Tarlan kaydedildi') && m.text.endsWith(`📌 Tarla kodu: ${kod}`))
   assert.equal(+(await sor('select telegram_chat from ciftciler'))[0].telegram_chat, 5)
   assert.match((await botaYaz(5, 'Bu gece don var mı?'))[0].text, /-4 °C/)

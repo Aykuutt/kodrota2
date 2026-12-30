@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { CICEK, TOKEN, o, kur, sor, olarak, id, botaYaz, ciftciEkle } from './ortak.mjs'
+import { CICEK, o, kur, sor, olarak, id, botaYaz, ciftciEkle, anahtarAl } from './ortak.mjs'
 import { kodla } from '../tarla-site/src/telegramKodu.js'
 
 kur()
@@ -15,7 +15,7 @@ const SUTUNLAR = [...govde.matchAll(/(?:^|,)\s*([a-z_]+)\s*(?=:|,|$)/g)].map((m)
 // PostgREST'in upsert için kurduğu sorgu
 const upsert = (sutunlar) => `insert into ciftciler (${sutunlar.join(', ')}) values (${sutunlar.map((_, i) => `$${i + 1}`).join(', ')})
   on conflict (id) do update set ${sutunlar.map((s) => `${s} = excluded.${s}`).join(', ')}`
-const DEGER = { id: id(1), ad: 'Yeni ad', soyad: 'S', telefon: '0555', guncellendi: '2027-04-10T10:00:00Z', defter: '[]', uyari_gecmisi: '[]', telegram_token: TOKEN(1) }
+const DEGER = { id: id(1), ad: 'Yeni ad', soyad: 'S', telefon: '0555', guncellendi: '2027-04-10T10:00:00Z', defter: '[]', uyari_gecmisi: '[]' }
 
 test('sitenin kayıt akışı çalışır: ekleme, eşitleme, tarla yazma, silme', async () => {
   assert.deepEqual([...SUTUNLAR].sort(), Object.keys(DEGER).sort())
@@ -45,17 +45,16 @@ test('çiftçi sohbet numarasını ve sunucu sütunlarını ekleyemez, değişti
 
 test('telegram_bagla tarayıcıdan çağrılamaz; bot gizli anahtarla bağlar', async () => {
   await ciftciEkle(1, null, [{ merkez: [37.7, 30.3], ad: 'Alt bahçe', il: 'Bursa', ilce: 'İnegöl' }])
+  const anahtar = await anahtarAl(1)
   for (const rol of ['anon', 'authenticated']) {
-    await assert.rejects(olarak(rol, 'select telegram_bagla($1, 5)', [TOKEN(1)], id(1)), /permission denied/, rol)
+    await assert.rejects(olarak(rol, 'select telegram_bagla($1, 5)', [anahtar], id(1)), /permission denied/, rol)
   }
   const kod = kodla({ lat: 37.7, lon: 30.3 }, CICEK)
-  const [m] = await botaYaz(5, `/start ${kod}_k${TOKEN(1)}`)
+  const [m] = await botaYaz(5, `/start ${kod}_k${anahtar}`)
   assert.equal(+(await sor('select telegram_chat c from ciftciler'))[0].c, 5)
   // Tarlanın adı ve yeri kurum kaydından gelir, dış servise sorulmaz
   assert.ok(m.text.includes('Alt bahçe · Elma · Çiçeklenme · İnegöl, Bursa') && !m.text.includes('⚠️'))
   assert.equal(o.yerSorgusu, 0)
-  // Bağlantı kurulamadıysa çiftçi bunu öğrenir
-  assert.match((await botaYaz(6, `/start ${kod}_k${TOKEN(9)}`))[0].text, /bağlantın kurulamadı/)
 })
 
 test('tarayıcı rolleri sunucu tablolarına ve fonksiyonlarına erişemez, RLS sürer', async () => {

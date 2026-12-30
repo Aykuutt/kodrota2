@@ -34,7 +34,8 @@ const AZ_SES = process.env.AZURE_SPEECH_VOICE || 'tr-TR-EmelNeural'
 // telegram-bot/webhook-ayarla.mjs aynı hesabı yapar.
 export const gizliAnahtar = (token) => createHash('sha256').update(`verimo-webhook:${token}`).digest('hex').slice(0, 48)
 
-const KOD = new RegExp(`^/start\\s+(${KOD_BICIM})(?:_k([a-z0-9]{12}))?$`)
+// Sonda kuruma bağlama anahtarı olabilir. 12 karakterliler eski sürümdendir, artık geçmez; çiftçi yeniden bağlamaya yönlendirilir.
+const KOD = new RegExp(`^/start\\s+(${KOD_BICIM})(?:_k([a-z0-9]{12,32}))?$`)
 // Sabitlenen mesajın satırları
 const SABIT_KOD = /^📌 Tarla kodu: (\S+)$/m
 const SABIT_KONUM = /^📌 Konum: (-?\d+\.\d+,-?\d+\.\d+)$/m
@@ -206,7 +207,7 @@ async function isle(m) {
     const kayit = await kurumTarlasi(chat, t)
     const yer = kayit?.yer || (await yerBul(t.lat, t.lon))
     const not = await uyariNotu({ chat, kod, yer, kurumda })
-    const kurumNotu = k[2] && !kurumda ? '\n\n⚠️ Kurumunla Telegram bağlantın kurulamadı. Biraz sonra sitedeki "Telegram\'a bağla"ya yeniden bas.' : ''
+    const kurumNotu = k[2] && !kurumda ? '\n\n⚠️ Kurumunla Telegram bağlantın kurulamadı: bağlantının süresi dolmuş ya da daha önce kullanılmış olabilir. Siteyi yenile, "Telegram\'a bağla"ya yeniden bas.' : ''
     return kaydetVeSabitle(chat, `Merhaba ${ad}! Tarlan kaydedildi 🌱\n${tarlaBasligi({ ad: kayit?.ad, profil: t.profil, yer })}\n\nBana sesli mesajla ya da yazarak soru sorabilirsin. Örneğin:\n• "Bu gece don var mı?"\n• "Tarlayı sulayayım mı?"\n• "Yarın ilaç atabilir miyim?"${not}${kurumNotu}\n\nYer adı: © OpenStreetMap\n${kayit?.ad ? `🌾 Tarla: ${kayit.ad}\n` : ''}📍 Yer: ${yer}\n📌 Tarla kodu: ${kod}`)
   }
   if (m.location) {

@@ -51,6 +51,7 @@ Kararlar:
 - Veri saklama: Supabase (`supabase/sema.sql`, RLS). Çiftçi kuruma bağlanmadıkça verisi sunucuya gitmez; bağlantıyı kaldırınca silinir. İstisna: botta açık onayla "uyarıları aç" (kapatınca silinir).
 - Otomatik don uyarısı: `api/don-uyarisi.mjs` her akşam çalışır, `DON_UYARI_MODU=canli` olmadıkça test modundadır. Gizli anahtar (`SUPABASE_SECRET_KEY`) sadece Vercel ortam değişkeninde.
 - Sabah sorusu: `api/sabah-sorusu.mjs`, uyarı giden tarlaya ertesi sabah "Dün gece don vurdu mu?" diye bir kez sorar; cevap `don_uyarilari`'nda durur.
+- Telegram bağlama anahtarı `telegram_anahtarlari` tablosunda: "Telegram'a bağla"ya her basışta üretilir, 15 dakika geçerli, tek kullanımlık, kurum okuyamaz.
 - Kayıtlı dönem mevsimle eskir (kural: `tarla-site/src/urunler.js` `donemCoz`). Testler: `cd testler && npm test`.
 - Çiftçi `ciftciler` tablosunda sadece `sema.sql` "Sütun izinleri" bölümündeki sütunları yazabilir; siteye yeni sütun eklenirse oraya da yazılmalı.
 - Kurulum ve akış: `docs/kurum-paneli-kurulum.md`. Supabase hesabını ekip açar; anahtarlar sadece `tarla-site/.env` ve Vercel ortam değişkenlerinde.

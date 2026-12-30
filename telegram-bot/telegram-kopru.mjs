@@ -28,10 +28,10 @@ if (!TOKEN) {
 }
 const API = `https://api.telegram.org/bot${TOKEN}`
 
-// Kurum bağlantısı: site, kuruma bağlı çiftçinin linkine "_k<12 karakter>" ekler (bkz. tarla-site/src/bulut.js).
+// Kurum bağlantısı: site, kuruma bağlı çiftçinin linkine "_k<anahtar>" ekler (bkz. tarla-site/src/bulut.js).
 // Bu bağlantıyı sadece Vercel'deki bot kurar: telegram_bagla gizli anahtar ister, o da bu bilgisayarda durmaz.
 // Köprü eki silip mesajı n8n'e eski biçimiyle iletir.
-const KURUM_EKI = /^\/start\s+(\S+?)_k([a-z0-9]{12})$/
+const KURUM_EKI = /^\/start\s+(\S+?)_k([a-z0-9]{12,32})$/
 
 function kurumEkiniSil(mesaj) {
   const m = KURUM_EKI.exec(mesaj?.text || '')

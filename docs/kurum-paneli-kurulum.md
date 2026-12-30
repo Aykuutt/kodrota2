@@ -23,8 +23,10 @@ Kooperatif, ziraat odası ya da firma (kurum) `#kurum` sayfasından, davet koduy
 - **Ekip:** yönetici "EK-…" ekip kodunu mühendislere verir; mühendis aynı sayfadan hesap açıp "Ekibe katıl" der. Yönetici tarla detayından çiftçiyi bir mühendise atar; mühendis "Bana atanan" filtresiyle kendi çiftçilerini görür.
 
 ## Telegram toplu uyarısı nasıl ulaşır?
-1. Çiftçi kuruma bağlıyken uygulamadaki "Telegram'a bağla" linki sonuna cihaza özel bir anahtar ekler (`_k...`).
+1. Kuruma bağlı çiftçi "Telegram'a bağla"ya (ya da "QR kodu göster"e) her bastığında sunucu yeni bir anahtar üretir (`telegram_anahtari_al`). Anahtar 15 dakika geçerlidir, bir kez kullanılır; yenisi öncekini geçersiz yapar. Site onu linkin sonuna ekler (`_k...`).
 2. Çiftçi botu bu linkle açınca bot (`api/telegram.mjs`) sohbet numarasını Supabase'deki çiftçi kaydına yazar (`telegram_bagla`). Bu fonksiyon tarayıcıya kapalıdır, sadece Vercel'deki `SUPABASE_SECRET_KEY` ile çalışır. Çiftçi sohbet numarasını siteden yazamaz (sema.sql, "Sütun izinleri").
+   - Anahtarlar `telegram_anahtarlari` tablosundadır. Tablo tarayıcıya tamamen kapalıdır: kurum üyesi ve başka çiftçi göremez. İçinde anahtarın kendisi değil özeti (sha256) durur.
+   - Eski `ciftciler.telegram_token` anahtarları geçersizdir. O anahtarla daha önce bağlanan sohbetler bağlı kalır.
 3. Kurum uyarı gönderince Vercel fonksiyonu mesajı doğrudan Telegram'a iletir.
 
 ## Otomatik don uyarısı
@@ -41,7 +43,7 @@ Her akşam 18.00–18.59 arasında `api/don-uyarisi.mjs` kayıtlı tarlalara bak
 - Elle yazılan üründe (ör. ceviz) eskiyen dönemin eşiği kullanılmaz: sonuç "degerlendirilemedi" olur ve çiftçiye güncellemesi için bir mesaj gider.
 - Sorular ve cevaplar `don_donem_sorulari` tablosundadır; "uyarıları kapat" onları da siler.
 
-**Yer adı:** Tarla bota bağlanırken bir kez OpenStreetMap'e (Nominatim) sorulur ve sabitlenen mesaja yazılır; bulunamazsa koordinat yazılır. Kurumdaki tarlada il ve ilçe çiftçinin kaydından gelir. Akşam görevi yer servisine hiç sormaz.
+**Yer adı:** Tarla bota bağlanırken bir kez OpenStreetMap'e (Nominatim) sorulur ve sabitlenen mesaja yazılır; bulunamazsa koordinat yazılır. Site de bot da tam konumu değil yaklaşığını (3 basamak, ~100 m) gönderir; bu, onay ve gizlilik metinlerinde yazar. Kurumdaki tarlada il ve ilçe çiftçinin kaydından gelir. Akşam görevi yer servisine hiç sormaz.
 
 **Sabah sorusu:** Uyarı giden gecenin sabahı 09.00–09.59 arasında `api/sabah-sorusu.mjs` aynı sohbete bir kez "Dün gece don vurdu mu?" diye sorar (Evet, vurdu / Hayır / Bilmiyorum).
 - Cevap `don_uyarilari` satırına yazılır (`cevap`, `cevap_zamani`). Yalnızca uyarının gittiği sohbetten kabul edilir, sonradan değiştirilebilir. Cevap gelmezse yeniden sorulmaz.
@@ -60,7 +62,7 @@ Ayarlar (Vercel › Settings › Environment Variables, Production; değiştirin
 
 ## Kurulum (bir kez, ekipten biri yapar)
 1. supabase.com'da ücretsiz hesap aç, **New project** de. Bölge olarak Frankfurt (eu-central-1) seç.
-2. **SQL Editor** › `supabase/sema.sql` dosyasının tamamını yapıştır › **Run**. Dosya her güncellendiğinde tamamını yeniden çalıştır; veri silinmez, eksikler eklenir. Kod da değiştiyse **önce Vercel deploy'u bitsin, sonra SQL'i çalıştır**: bot yeni SQL'den önce güncel olmazsa Telegram bağlantısı kuramaz.
+2. **SQL Editor** › `supabase/sema.sql` dosyasının tamamını yapıştır › **Run**. Dosya her güncellendiğinde tamamını yeniden çalıştır; veri silinmez, eksikler eklenir (tek istisna: artık kullanılmayan eski `telegram_token` sütunu kaldırılır). Kod da değiştiyse **önce Vercel deploy'u bitsin, sonra SQL'i çalıştır**: ters sırada, deploy bitene kadar Telegram bağlantısı kurulamaz ve çiftçinin değişiklikleri kuruma gitmez.
 3. **Authentication › Sign In / Providers**:
    - **Allow anonymous sign-ins**: aç (çiftçiler için).
    - **Email**: açık kalsın. Demo için **Confirm email** kapatılabilir. Açıksa kurum e-postasındaki bağlantıya tıklamalı.
